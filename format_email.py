@@ -254,17 +254,6 @@ def build_html(data: dict) -> str:
         us_rows += _change_row(ticker, val)
     us_section = _changes_section("US PF changes", us_rows) if us_rows else ""
 
-    # Zerodha margin — only shown if negative or > 1000
-    margin_section = ""
-    margin = data["zerodha_margin"]
-    if margin is not None and (margin < 0 or margin > 1000):
-        color = "#dc2626" if margin < 0 else "#16a34a"
-        margin_row = (f'\n      <tr>'
-                      f'<td style="padding:4px 0;color:#555;">Available cash</td>'
-                      f'<td style="padding:4px 0;text-align:right;font-weight:500;color:{color};">₹{margin:,.2f}</td>'
-                      f'</tr>')
-        margin_section = _changes_section("Zerodha Margin", margin_row)
-
     # SGOV breakdown — grouped by institution
     sgov_section = ""
     if data["sgov"]:
@@ -289,18 +278,27 @@ def build_html(data: dict) -> str:
                       f'</tr>')
         sgov_section = _changes_section("SGOV (0–3M Treasury)", sgov_rows)
 
-    # Uninvested cash breakdown
+    # Uninvested cash breakdown — USD cash positions, plus the Zerodha margin
+    # cash as an INR row when it clears the display gate (negative or > 1000).
+    # The Total row sums USD rows only; it is labeled "Total (USD)" whenever
+    # the INR row is present so the two currencies are never added together.
+    margin = data["zerodha_margin"]
+    zerodha_inr = margin if margin is not None and (margin < 0 or margin > 1000) else None
     uninvested_section = ""
-    if data["uninvested_cash"]:
+    if data["uninvested_cash"] or zerodha_inr is not None:
         cash_rows = ""
         total_uninvested = 0.0
         for name, value in sorted(data["uninvested_cash"], key=lambda x: -x[1]):
             total_uninvested += value
             cash_rows += _sgov_row(name, f"${value:,.0f}")
-        cash_rows += (f'\n      <tr style="border-top:1px solid #f0f0f0;">'
-                      f'<td style="padding:5px 0 2px;font-size:12px;font-weight:600;">Total</td>'
-                      f'<td style="padding:5px 0 2px;font-size:12px;text-align:right;font-family:monospace;font-weight:600;">${total_uninvested:,.0f}</td>'
-                      f'</tr>')
+        if zerodha_inr is not None:
+            cash_rows += _sgov_row("Zerodha Margin", f"₹{zerodha_inr:,.2f}")
+        if data["uninvested_cash"]:
+            total_label = "Total (USD)" if zerodha_inr is not None else "Total"
+            cash_rows += (f'\n      <tr style="border-top:1px solid #f0f0f0;">'
+                          f'<td style="padding:5px 0 2px;font-size:12px;font-weight:600;">{total_label}</td>'
+                          f'<td style="padding:5px 0 2px;font-size:12px;text-align:right;font-family:monospace;font-weight:600;">${total_uninvested:,.0f}</td>'
+                          f'</tr>')
         uninvested_section = _changes_section("Uninvested Cash", cash_rows)
 
     # Liquid Reserves breakdown — grouped by category
@@ -360,7 +358,7 @@ def build_html(data: dict) -> str:
       <span style="font-size:18px;font-weight:600;">{emoji} Portfolio sync</span>
       <span style="color:#888;margin-left:8px;font-size:13px;">{date_str}</span>
       {f'<div style="margin-top:8px;font-size:26px;font-weight:700;letter-spacing:-0.5px;">{data["net_worth"]}<span style="font-size:13px;font-weight:400;color:#888;margin-left:6px;">net worth</span></div>' if data["net_worth"] else ""}
-    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if margin_section or sgov_section or uninvested_section or ef_section else ""}{margin_section}{sgov_section}{uninvested_section}{ef_section}{_group_header("Real Estate") if home_section else ""}{home_section}{footer_html}
+    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if sgov_section or uninvested_section or ef_section else ""}{sgov_section}{uninvested_section}{ef_section}{_group_header("Real Estate") if home_section else ""}{home_section}{footer_html}
   </div>
   <p style="text-align:center;color:#ccc;font-size:11px;margin-top:8px;">portfolio-sync · GitHub Actions</p>
 </div>

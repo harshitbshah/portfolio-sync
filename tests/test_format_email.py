@@ -449,23 +449,50 @@ class TestBuildHtml:
         html = fe.build_html(self._quiet(ef=[]))
         assert "Liquid Reserves" not in html
 
-    def test_margin_section_shown_when_above_1000(self):
+    def test_zerodha_row_in_uninvested_cash_when_above_1000(self):
         html = fe.build_html(self._quiet(zerodha_margin=5000.0))
+        assert "Uninvested Cash" in html
         assert "Zerodha Margin" in html
-        assert "5,000.00" in html
+        assert "₹5,000.00" in html
+        # The figure moved into the table — no standalone section remains.
+        assert html.count("Zerodha Margin") == 1
+        assert "Available cash" not in html
 
-    def test_margin_section_shown_when_negative(self):
+    def test_zerodha_row_in_uninvested_cash_when_negative(self):
         html = fe.build_html(self._quiet(zerodha_margin=-200.0))
+        assert "Uninvested Cash" in html
         assert "Zerodha Margin" in html
-        assert "-200.00" in html
+        assert "₹-200.00" in html
+        assert html.count("Zerodha Margin") == 1
 
-    def test_margin_section_hidden_when_small_positive(self):
+    def test_zerodha_row_hidden_when_small_positive(self):
         html = fe.build_html(self._quiet(zerodha_margin=500.0))
         assert "Zerodha Margin" not in html
 
-    def test_margin_section_hidden_when_none(self):
+    def test_zerodha_row_hidden_when_none(self):
         html = fe.build_html(self._quiet(zerodha_margin=None))
         assert "Zerodha Margin" not in html
+
+    def test_zerodha_row_not_added_to_usd_total(self):
+        html = fe.build_html(self._quiet(
+            uninvested_cash=[("Robinhood IRA (...8051)", 2624.84)],
+            zerodha_margin=524111.36,
+        ))
+        assert "Uninvested Cash" in html
+        assert "₹524,111.36" in html
+        assert html.count("524,111.36") == 1
+        assert "Total (USD)" in html
+        assert "$2,625" in html
+        # 2624.84 + 524111.36 must never appear as a combined total.
+        assert "$526,736" not in html
+
+    def test_uninvested_total_label_plain_without_inr_row(self):
+        html = fe.build_html(self._quiet(
+            uninvested_cash=[("Robinhood IRA (...8051)", 2624.84)],
+        ))
+        assert "Uninvested Cash" in html
+        assert "Total (USD)" not in html
+        assert "$2,625" in html
 
     def test_ef_grouped_by_category(self):
         html = fe.build_html(self._quiet(ef=[
