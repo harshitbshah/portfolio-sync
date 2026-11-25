@@ -44,6 +44,10 @@ _TICKER_RE = re.compile(r"^[A-Z]{1,5}$")
 
 # Cash/money-market instruments and tickers managed elsewhere — skip these.
 _SKIP_TICKERS = {"CUR:USD", "FCASH", "FDRXX", "SPAXX", "SGOV"}
+# Tickers that never carry a cost basis in Monarch by design, so a missing basis
+# is expected (no warning): AMZN is the 401(k) company-contribution stock.
+# Gain % still stays blank for these and they stay out of the Gain % total.
+_NO_BASIS_EXPECTED = {"AMZN"}
 
 
 # ── Google Sheets helpers ─────────────────────────────────────────────────────
@@ -842,6 +846,8 @@ def sync(cookie: str) -> None:
     try:
         missing = write_gain_column(get_cost_basis(cookie))
         for ticker in missing:
+            if ticker in _NO_BASIS_EXPECTED:
+                continue  # expected: no basis by design (see _NO_BASIS_EXPECTED)
             print(f"WARNING: no cost basis from Monarch for {ticker} — Gain % left blank, excluded from the total")
         print(f"[US] Gain basis missing: {len(missing)}")
     except Exception as e:  # never let the extra column break the quantity sync
