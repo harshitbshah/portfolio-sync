@@ -1,0 +1,28 @@
+name: Rupee Ledger Monarch POC (one-off)
+
+on:
+  workflow_dispatch:
+    inputs:
+      icici_inr:
+        description: "Combined ICICI bank balance in INR (NRE + NRO + NIB)"
+        required: true
+        default: "244187.01"
+      ppf_inr:
+        description: "PPF balance in INR"
+        required: true
+        default: "213237.00"
+
+jobs:
+  poc:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run Rupee Ledger -> Monarch POC
+        env:
+          MONARCH_COOKIE: ${{ secrets.MONARCH_COOKIE }}
+          ICICI_INR: ${{ inputs.icici_inr }}
+          PPF_INR: ${{ inputs.ppf_inr }}
+        run: python poc_rupee_monarch.py
