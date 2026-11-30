@@ -344,7 +344,10 @@ class TestInsertNew:
         }
         return svc
 
-    def test_insert_range_scoped_to_columns_c_through_i(self):
+    def test_insert_dimension_inserts_whole_rows(self):
+        # Whole-row insertDimension, not a column-scoped insertRange: the
+        # Subscriptions data is a Sheets Table object and the API rejects
+        # inserting cells over part of a table (sync failure 2026-11-30).
         svc = self._svc_with_grid_id()
         desired = {"New Sub": {"country": "United States", "category": "Investing",
                                 "platform": "Independent", "status": "Subscribed",
@@ -353,10 +356,12 @@ class TestInsertNew:
         sw.insert_new(svc, {"New Sub"}, desired, sheet_subs)
 
         batch_calls = svc.spreadsheets.return_value.batchUpdate.call_args_list
-        insert_request = batch_calls[0][1]["body"]["requests"][0]["insertRange"]
-        assert insert_request["range"]["startColumnIndex"] == 2  # C
-        assert insert_request["range"]["endColumnIndex"] == 9    # exclusive, through I
-        assert insert_request["range"]["startRowIndex"] == 10    # row 11, 0-indexed
+        request = batch_calls[0][1]["body"]["requests"][0]
+        assert "insertRange" not in request
+        insert_request = request["insertDimension"]
+        assert insert_request["range"]["dimension"] == "ROWS"
+        assert insert_request["range"]["startIndex"] == 10  # row 11, 0-indexed
+        assert insert_request["range"]["endIndex"] == 11
 
     def test_inserts_after_last_existing_row(self):
         svc = self._svc_with_grid_id()

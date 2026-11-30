@@ -327,7 +327,17 @@ def delete_unmatched(service, to_delete: set[str], sheet_subs: dict) -> None:
 
 
 def insert_new(service, to_add: set[str], desired: dict, sheet_subs: dict) -> None:
-    """Insert new rows, scoped to columns C:I only so the K:L pivot table is untouched."""
+    """Insert new rows as whole rows, after the last existing data row.
+
+    Uses insertDimension (the entire row) instead of a column-scoped
+    insertRange: the Subscriptions data is a Sheets Table object, and the
+    API rejects inserting cells that cover only part of a table ("You
+    cannot insert or delete cells over part of a table" — the sync
+    failure of 2026-11-30, when the 1Password row first appeared). Same
+    fix delete_unmatched() got for the 2026-11-13/14 failures. The
+    insert position sits below the K:L pivot table's rows, so inserting
+    whole rows leaves that table untouched.
+    """
     if not to_add:
         return
     grid_id = _get_tab_grid_id(service, SUBSCRIPTIONS_TAB)
@@ -339,15 +349,14 @@ def insert_new(service, to_add: set[str], desired: dict, sheet_subs: dict) -> No
     service.spreadsheets().batchUpdate(
         spreadsheetId=SHEET_ID,
         body={"requests": [{
-            "insertRange": {
+            "insertDimension": {
                 "range": {
                     "sheetId": grid_id,
-                    "startRowIndex": insert_at - 1,
-                    "endRowIndex": insert_at - 1 + n,
-                    "startColumnIndex": _COL_START,
-                    "endColumnIndex": _COL_END,
+                    "dimension": "ROWS",
+                    "startIndex": insert_at - 1,
+                    "endIndex": insert_at - 1 + n,
                 },
-                "shiftDimension": "ROWS",
+                "inheritFromBefore": False,
             }
         }]},
     ).execute()
