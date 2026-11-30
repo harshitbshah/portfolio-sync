@@ -135,26 +135,6 @@ def main() -> int:
         ok = ok and match
         print(f"[RupeeMonarch] Verify {name}: ${got:,.2f} "
               f"({'OK' if match else 'MISMATCH, expected $' + format(usd, ',.2f')})")
-
-    oneoff_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "transient_oneoff.json")
-    if os.path.exists(oneoff_path):
-        with open(oneoff_path) as f:
-            arm = json.load(f)
-        target_id = str(arm["account_id"])
-        target_usd = float(arm["usd"])
-        before_map = {a["id"]: a for a in get_accounts(cookie)}
-        cur = before_map.get(target_id, {})
-        print(f"[TransientOneoff] {cur.get('displayName')} ({target_id}): "
-              f"Monarch now ${cur.get('displayBalance'):,.2f} -> staging ${target_usd:,.2f}")
-        updated = update_account(cookie, target_id, target_usd)
-        print(f"[TransientOneoff] Updated {updated.get('displayName')} -> "
-              f"${updated.get('displayBalance'):,.2f}")
-        after_map = {a["id"]: a for a in get_accounts(cookie)}
-        got = after_map[target_id].get("displayBalance")
-        match = got is not None and abs(got - target_usd) < 0.005
-        ok = ok and match
-        print(f"[TransientOneoff] Verify: ${got:,.2f} "
-              f"({'OK' if match else 'MISMATCH, expected $' + format(target_usd, ',.2f')})")
     print("[RupeeMonarch] DONE" if ok else "[RupeeMonarch] FAILED verification")
     return 0 if ok else 1
 
