@@ -135,35 +135,6 @@ def main() -> int:
         ok = ok and match
         print(f"[RupeeMonarch] Verify {name}: ${got:,.2f} "
               f"({'OK' if match else 'MISMATCH, expected $' + format(usd, ',.2f')})")
-
-    # One-off Zerodha correction: armed only when zerodha_oneoff.json sits in
-    # the repo checkout (placed for a single manual dispatch, removed right
-    # after). Sets the Monarch "Zerodha" account to the file's USD amount —
-    # used when the sheet's Indian PF total is corrected ahead of the daily
-    # sync (e.g. a stock split Zerodha has not credited yet).
-    oneoff_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "zerodha_oneoff.json")
-    if os.path.exists(oneoff_path):
-        with open(oneoff_path) as fh:
-            z_usd = Decimal(str(json.load(fh)["usd"]))
-        zacct = accounts.get("Zerodha")
-        if zacct is None:
-            print("[ZerodhaOneoff] ERROR: no Monarch account named 'Zerodha'",
-                  file=sys.stderr)
-            return 1
-        print(f"[ZerodhaOneoff] Zerodha -> ${z_usd:,.2f} "
-              f"(Monarch now ${zacct.get('displayBalance'):,.2f})")
-        updated = update_account(cookie, zacct["id"], float(z_usd))
-        print(f"[ZerodhaOneoff] Updated {updated.get('displayName')} -> "
-              f"${updated.get('displayBalance'):,.2f}")
-        after_z = {a["displayName"]: a for a in get_accounts(cookie)}
-        got = after_z["Zerodha"].get("displayBalance")
-        zmatch = got is not None and abs(got - float(z_usd)) < 0.005
-        print(f"[ZerodhaOneoff] Verify Zerodha: ${got:,.2f} "
-              f"({'OK' if zmatch else 'MISMATCH'})")
-        if not zmatch:
-            return 1
-
     print("[RupeeMonarch] DONE" if ok else "[RupeeMonarch] FAILED verification")
     return 0 if ok else 1
 
