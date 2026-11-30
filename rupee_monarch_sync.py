@@ -110,7 +110,30 @@ def main() -> int:
     rate = Decimal(str(fx["rate"]))
     print(f"[RupeeMonarch] Frankfurter INR->USD rate {rate} (dated {fx['date']})")
 
-    accounts = {a["displayName"]: a for a in get_accounts(cookie)}
+    raw_accounts = get_accounts(cookie)
+    accounts = {a["displayName"]: a for a in raw_accounts}
+
+    # TransientOneoff (armed only when transient_oneoff.json is present):
+    # set one Monarch account, addressed by ID, to an exact USD balance.
+    oneoff_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "transient_oneoff.json")
+    if os.path.exists(oneoff_path):
+        with open(oneoff_path) as fh:
+            oneoff = json.load(fh)
+        target_id = str(oneoff["account_id"])
+        target_usd = float(oneoff["usd"])
+        current = next((a for a in raw_accounts if str(a["id"]) == target_id), None)
+        if current is None:
+            print(f"[TransientOneoff] ERROR: account id {target_id} not found", file=sys.stderr)
+            return 1
+        print(f"[TransientOneoff] {current.get('displayName')}: Monarch now ${current.get('displayBalance'):,.2f} -> one-off ${target_usd:,.2f}")
+        updated = update_account(cookie, target_id, target_usd)
+        print(f"[TransientOneoff] Updated {updated.get('displayName')} -> ${updated.get('displayBalance'):,.2f}")
+        after_oneoff = next((a for a in get_accounts(cookie) if str(a["id"]) == target_id), None)
+        got = after_oneoff.get("displayBalance") if after_oneoff else None
+        match = got is not None and abs(got - target_usd) < 0.005
+        print(f"[TransientOneoff] Verify: ${got:,.2f} ({'OK' if match else 'MISMATCH'})")
+        if not match:
+            return 1
     plan = {}
     for name, inr in TARGETS.items():
         acct = accounts.get(name)
