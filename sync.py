@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Sync between Zerodha/Monarch Money and Google Sheets (bidirectional)."""
 
+import datetime
 import json
 import os
 import re
@@ -600,6 +601,268 @@ def print_home_value(cookie: str) -> None:
         print(f"[Home] Equity: ${home_value - mortgage:,.2f}")
 
 
+# ── Step 7: Transient adjustments ─────────────────────────────────────────────
+# Registry of temporary net-worth distortions (in-flight transfers staged in a
+# manual "Transient" Monarch account, manual-account corrections, corporate
+# actions). Lives at the repo root; the workflow never edits it — the morning
+# sweep closes entries from this run's email report. Detection runs BEFORE
+# application every run, so a resolved entry is never re-staged.
+TRANSIENT_REGISTRY_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "transient-adjustments.json"
+)
+
+_TXN_LIST_QUERY = """
+query GetTransactionsList($offset: Int, $limit: Int, $filters: TransactionFilterInput, $orderBy: TransactionOrdering) {
+    allTransactions(filters: $filters) {
+        totalCount
+        results(offset: $offset, limit: $limit, orderBy: $orderBy) {
+            id
+            amount
+            pending
+            date
+            account { id }
+        }
+    }
+}
+"""
+
+_UPDATE_ACCOUNT_MUTATION = """
+mutation Common_UpdateAccount($input: UpdateAccountMutationInput!) {
+    updateAccount(input: $input) {
+        account {
+            id
+            displayName
+            displayBalance
+        }
+        errors {
+            message
+        }
+    }
+}
+"""
+
+
+def load_transient_registry(path: str | None = None) -> list | None:
+    """Return the registry's OPEN entries, or None when it is unavailable.
+
+    A missing/unreadable registry must never fail the sync — the caller logs
+    the summary line and continues with no adjustments.
+    """
+    path = path or TRANSIENT_REGISTRY_PATH
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        print("[Transient] WARNING: registry file not found — skipping transient adjustments")
+        return None
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"[Transient] WARNING: registry unreadable ({e}) — skipping transient adjustments")
+        return None
+    entries = data.get("adjustments") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        print("[Transient] WARNING: registry has no 'adjustments' list — skipping transient adjustments")
+        return None
+    return [e for e in entries if isinstance(e, dict) and e.get("status") == "open"]
+
+
+def get_monarch_accounts_ext(cookie: str) -> list:
+    """Accounts with institution names (for destination matching) + balances."""
+    payload = json.dumps({
+        "query": "{ accounts { id displayName displayBalance institution { name } } }",
+    }).encode()
+    result = monarch_request(cookie, payload)
+    return result.get("data", {}).get("accounts", [])
+
+
+def get_monarch_transactions(cookie: str, account_ids: list, start_date: str,
+                             end_date: str) -> list:
+    """All transactions for the given accounts in [start_date, end_date]."""
+    txns: list = []
+    offset = 0
+    limit = 100
+    for _ in range(20):  # page cap — detection windows are short
+        payload = json.dumps({
+            "query": _TXN_LIST_QUERY,
+            "variables": {
+                "offset": offset,
+                "limit": limit,
+                "orderBy": "date",
+                "filters": {
+                    "search": "",
+                    "categories": [],
+                    "accounts": account_ids,
+                    "tags": [],
+                    "startDate": start_date,
+                    "endDate": end_date,
+                },
+            },
+        }).encode()
+        result = monarch_request(cookie, payload)
+        block = result.get("data", {}).get("allTransactions", {})
+        page = block.get("results", []) or []
+        txns.extend(page)
+        total = block.get("totalCount") or 0
+        if not page or len(txns) >= total:
+            break
+        offset += limit
+    return txns
+
+
+def update_monarch_account(cookie: str, account_id: str, balance: float) -> dict:
+    """Write an absolute balance to any Monarch account (Common_UpdateAccount)."""
+    payload = json.dumps({
+        "query": _UPDATE_ACCOUNT_MUTATION,
+        "variables": {"input": {"id": account_id, "displayBalance": balance}},
+    }).encode()
+    result = monarch_request(cookie, payload)
+    update = result.get("data", {}).get("updateAccount", {})
+    errors = update.get("errors", [])
+    if errors:
+        raise RuntimeError(f"updateAccount errors for {account_id}: {errors}")
+    return update.get("account", {})
+
+
+def find_destination_credit(cookie: str, check: dict, accounts: list,
+                            today: datetime.date) -> str | None:
+    """Return the landed date if a matching credit reached the destination.
+
+    Matches a non-pending credit (amount > 0) within ±tolerance of the entry
+    amount, in any Monarch account at the named institution, on/after `since`.
+    """
+    institution = str(check.get("institution", "")).lower()
+    if not institution:
+        return None
+    dest_ids = [
+        a["id"] for a in accounts
+        if institution in ((a.get("institution") or {}).get("name") or "").lower()
+        or institution in (a.get("displayName") or "").lower()
+    ]
+    if not dest_ids:
+        return None
+    target = float(check.get("amount_usd") or 0)
+    tolerance = float(check.get("tolerance_usd", 1.00))
+    since = str(check.get("since") or "1970-01-01")
+    end = (today + datetime.timedelta(days=1)).isoformat()
+    for txn in get_monarch_transactions(cookie, dest_ids, since, end):
+        amount = txn.get("amount") or 0.0
+        if txn.get("pending"):
+            continue
+        if amount > 0 and abs(amount - target) <= tolerance \
+                and (txn.get("date") or "") >= since:
+            return txn["date"]
+    return None
+
+
+def _transient_entry_amount(entry: dict) -> float:
+    if entry.get("amount_usd") is not None:
+        return float(entry["amount_usd"])
+    for key in ("staging", "correction"):
+        block = entry.get(key)
+        if isinstance(block, dict) and block.get("applied_amount_usd") is not None:
+            return float(block["applied_amount_usd"])
+        if isinstance(block, dict) and block.get("amount_usd") is not None:
+            return float(block["amount_usd"])
+    return 0.0
+
+
+def _transient_days_open(entry: dict, today: datetime.date) -> int:
+    try:
+        opened = datetime.date.fromisoformat(str(entry.get("opened")))
+        return max((today - opened).days, 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def process_transient_adjustments(cookie: str, today: datetime.date | None = None,
+                                  registry_path: str | None = None) -> None:
+    """Detect resolutions, then apply staging/corrections. Never raises."""
+    today = today or datetime.date.today()
+    entries = load_transient_registry(registry_path)
+    if entries is None:
+        print("[Transient] Summary: registry unavailable")
+        return
+    try:
+        accounts = get_monarch_accounts_ext(cookie)
+        by_id = {a["id"]: a for a in accounts}
+
+        # 1) DETECT — before any application, so resolved entries never re-stage.
+        resolved: dict[str, str] = {}  # entry id -> landed date
+        for entry in entries:
+            check = entry.get("check")
+            if entry.get("type") == "in-flight-transfer" \
+                    and isinstance(check, dict) \
+                    and check.get("kind") == "credit-in-institution":
+                landed = find_destination_credit(cookie, check, accounts, today)
+                if landed:
+                    resolved[entry["id"]] = landed
+                    print(f"[Transient] Cleared: {entry['id']} | "
+                          f"{entry.get('title') or entry.get('description', '')} | "
+                          f"${_transient_entry_amount(entry):,.2f} | landed {landed}")
+
+        # 2) APPLY staging — each Transient account's target is the SUM of its
+        # unresolved open staging amounts (0 when every entry resolved, which
+        # is what zeroes a cleared entry's contribution).
+        staging_targets: dict[str, float] = {}
+        for entry in entries:
+            staging = entry.get("staging")
+            if isinstance(staging, dict) and staging.get("monarch_account_id"):
+                acct_id = str(staging["monarch_account_id"])
+                staging_targets.setdefault(acct_id, 0.0)
+                if entry["id"] not in resolved:
+                    staging_targets[acct_id] += float(
+                        staging.get("applied_amount_usd")
+                        or _transient_entry_amount(entry)
+                    )
+        staged_total = 0.0
+        staged_before = 0.0
+        staged_changed = False
+        for acct_id, target in staging_targets.items():
+            target = round(target, 2)
+            current = float((by_id.get(acct_id) or {}).get("displayBalance") or 0.0)
+            staged_total += target
+            staged_before += current
+            if abs(current - target) > 0.005:
+                update_monarch_account(cookie, acct_id, target)
+                staged_changed = True
+                print(f"[Transient] Staging updated: "
+                      f"{(by_id.get(acct_id) or {}).get('displayName', acct_id)} "
+                      f"${current:,.2f} -> ${target:,.2f}")
+
+        # 3) APPLY manual-account corrections — write the corrected amount
+        # into the (manual) account itself.
+        for entry in entries:
+            correction = entry.get("correction")
+            if entry.get("type") == "manual-correction" \
+                    and isinstance(correction, dict) \
+                    and correction.get("monarch_account_id") \
+                    and entry["id"] not in resolved:
+                acct_id = str(correction["monarch_account_id"])
+                target = round(float(correction.get("amount_usd") or 0), 2)
+                current = float((by_id.get(acct_id) or {}).get("displayBalance") or 0.0)
+                if abs(current - target) > 0.005:
+                    update_monarch_account(cookie, acct_id, target)
+                    print(f"[Transient] Corrected: "
+                          f"{correction.get('monarch_account_name', acct_id)} "
+                          f"${current:,.2f} -> ${target:,.2f}")
+
+        # 4) REPORT the still-open entries for the email section.
+        open_entries = [e for e in entries if e["id"] not in resolved]
+        for entry in open_entries:
+            print(f"[Transient] Open: {entry['id']} | "
+                  f"{entry.get('title') or entry.get('description', '')} | "
+                  f"${_transient_entry_amount(entry):,.2f} | "
+                  f"{_transient_days_open(entry, today)}d open")
+        if staged_changed:
+            print(f"[Transient] {len(open_entries)} open, ${staged_total:,.2f} "
+                  f"staged (updated from ${staged_before:,.2f})")
+        else:
+            print(f"[Transient] {len(open_entries)} open, ${staged_total:,.2f} "
+                  f"staged (no change)")
+    except Exception as e:  # the transient step must never fail the sync
+        print(f"[Transient] WARNING: transient step failed ({e}) — continuing without adjustments")
+        print("[Transient] Summary: step failed")
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     cookie = os.environ["MONARCH_COOKIE"]
@@ -610,6 +873,10 @@ if __name__ == "__main__":
     print(f"  Found: ${balance:,.2f}")
     print("Updating Monarch Money (Zerodha)...")
     update_monarch(balance)
+
+    # Transient adjustments (detect-before-apply; never fails the run)
+    print("\nProcessing transient adjustments...")
+    process_transient_adjustments(cookie)
 
     # Monarch → Google Sheets
     print("\nFetching account balances from Monarch...")

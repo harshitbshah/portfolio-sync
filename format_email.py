@@ -34,6 +34,10 @@ def parse(text: str) -> dict:
         "home_value":    None,   # 732000.0
         "home_mortgage": None,   # 393584.94
         "home_equity":   None,   # 338415.06
+        "transient_open":    [],     # [(id, title, "$5,000.00", 0)]
+        "transient_cleared": [],     # [(id, title, "$5,000.00", "2026-12-02")]
+        "transient_error":   None,   # "registry unavailable" | "step failed"
+        "transient_seen":    False,  # a [Transient] summary line was in the log
         "warnings":      [],
         "cookie_status": None,   # "MONARCH_COOKIE_STATUS: ok — 3 days old (...)"
     }
@@ -135,6 +139,28 @@ def parse(text: str) -> dict:
         m = re.match(r"\[Home\] Equity: \$([0-9,]+\.\d+)", line_s)
         if m:
             data["home_equity"] = float(m.group(1).replace(",", ""))
+
+        # [Transient] Open: <id> | <title> | $5,000.00 | 3d open
+        m = re.match(r"\[Transient\] Open: (\S+) \| (.+) \| \$([0-9,]+\.\d\d) \| (\d+)d open", line_s)
+        if m:
+            data["transient_open"].append(
+                (m.group(1), m.group(2), f"${m.group(3)}", int(m.group(4))))
+
+        # [Transient] Cleared: <id> | <title> | $5,000.00 | landed 2026-12-02
+        m = re.match(r"\[Transient\] Cleared: (\S+) \| (.+) \| \$([0-9,]+\.\d\d) \| landed (\d{4}-\d{2}-\d{2})", line_s)
+        if m:
+            data["transient_cleared"].append(
+                (m.group(1), m.group(2), f"${m.group(3)}", m.group(4)))
+
+        # [Transient] Summary: registry unavailable | step failed
+        m = re.match(r"\[Transient\] Summary: (registry unavailable|step failed)", line_s)
+        if m:
+            data["transient_seen"] = True
+            data["transient_error"] = m.group(1)
+
+        # [Transient] 1 open, $5,000.00 staged (no change)
+        if re.match(r"\[Transient\] \d+ open, \$[0-9,]+\.\d\d staged \(", line_s):
+            data["transient_seen"] = True
 
         if re.match(r"(WARNING|ERROR):", line_s):
             data["warnings"].append(line_s)
@@ -336,6 +362,26 @@ def build_html(data: dict) -> str:
                           f'</tr>')
         home_section = _changes_section("Real Estate", home_rows)
 
+    # Transient adjustments — open items by title + amount + days open,
+    # plus anything that auto-cleared this run. Always rendered when the
+    # sync's transient step ran (its summary line is the marker).
+    transient_section = ""
+    if data.get("transient_seen"):
+        t_rows = ""
+        for _tid, title, amount, landed in data.get("transient_cleared", []):
+            val = (f'{amount} ' + _pill("cleared", "#16a34a", "#dcfce7")
+                   + f' <span style="color:#555;font-size:12px;">landed {landed}</span>')
+            t_rows += _change_row(_html.escape(title), val)
+        for _tid, title, amount, days in data.get("transient_open", []):
+            val = (f'{amount} <span style="color:#555;font-size:12px;">'
+                   f'· {days}d open</span>')
+            t_rows += _change_row(_html.escape(title), val)
+        if data.get("transient_error"):
+            t_rows += _sgov_row(f'Transient step: {_html.escape(data["transient_error"])} — see run log', "")
+        elif not data.get("transient_open") and not data.get("transient_cleared"):
+            t_rows += _sgov_row("None", "")
+        transient_section = _changes_section("Transient adjustments", t_rows)
+
     # Footer — run link + always-on Monarch cookie status line (stable prefix, grep-able)
     footer_html = ""
     footer_parts = []
@@ -358,7 +404,7 @@ def build_html(data: dict) -> str:
       <span style="font-size:18px;font-weight:600;">{emoji} Portfolio sync</span>
       <span style="color:#888;margin-left:8px;font-size:13px;">{date_str}</span>
       {f'<div style="margin-top:8px;font-size:26px;font-weight:700;letter-spacing:-0.5px;">{data["net_worth"]}<span style="font-size:13px;font-weight:400;color:#888;margin-left:6px;">net worth</span></div>' if data["net_worth"] else ""}
-    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if sgov_section or uninvested_section or ef_section else ""}{sgov_section}{uninvested_section}{ef_section}{_group_header("Real Estate") if home_section else ""}{home_section}{footer_html}
+    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if sgov_section or uninvested_section or ef_section else ""}{sgov_section}{uninvested_section}{ef_section}{_group_header("Real Estate") if home_section else ""}{home_section}{transient_section}{footer_html}
   </div>
   <p style="text-align:center;color:#ccc;font-size:11px;margin-top:8px;">portfolio-sync · GitHub Actions</p>
 </div>
