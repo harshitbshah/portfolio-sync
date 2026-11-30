@@ -606,7 +606,10 @@ def print_home_value(cookie: str) -> None:
 # manual "Transient" Monarch account, manual-account corrections, corporate
 # actions). Lives at the repo root; the workflow never edits it — the morning
 # sweep closes entries from this run's email report. Detection runs BEFORE
-# application every run, so a resolved entry is never re-staged.
+# application every run, so a resolved entry is never re-staged. Every
+# Transient account is then reconciled against the registry: staging left
+# behind by a registry close is withdrawn, and any balance the registry
+# cannot explain is warned about, never written away.
 TRANSIENT_REGISTRY_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "transient-adjustments.json"
 )
@@ -642,8 +645,8 @@ mutation Common_UpdateAccount($input: UpdateAccountMutationInput!) {
 """
 
 
-def load_transient_registry(path: str | None = None) -> list | None:
-    """Return the registry's OPEN entries, or None when it is unavailable.
+def _read_transient_registry(path: str | None = None) -> list | None:
+    """Return the registry's raw adjustments list, or None when unavailable.
 
     A missing/unreadable registry must never fail the sync — the caller logs
     the summary line and continues with no adjustments.
@@ -662,7 +665,15 @@ def load_transient_registry(path: str | None = None) -> list | None:
     if not isinstance(entries, list):
         print("[Transient] WARNING: registry has no 'adjustments' list — skipping transient adjustments")
         return None
-    return [e for e in entries if isinstance(e, dict) and e.get("status") == "open"]
+    return [e for e in entries if isinstance(e, dict)]
+
+
+def load_transient_registry(path: str | None = None) -> list | None:
+    """Return the registry's OPEN entries, or None when it is unavailable."""
+    entries = _read_transient_registry(path)
+    if entries is None:
+        return None
+    return [e for e in entries if e.get("status") == "open"]
 
 
 def get_monarch_accounts_ext(cookie: str) -> list:
@@ -773,14 +784,50 @@ def _transient_days_open(entry: dict, today: datetime.date) -> int:
         return 0
 
 
+def _closed_staging_attribution(settled_entries: list, acct_id: str,
+                                diff: float) -> tuple[float, float]:
+    """Split an excess Transient balance into (explained, unexplained) parts.
+
+    Settled entries (registry-closed, plus any resolved earlier in this run)
+    are attributed most-recently-settled first, as a prefix: an entry counts
+    only when every more-recent settled entry for the account counts too, and
+    attribution stops at the first entry that would overshoot the excess.
+    The excess is cleanly explained only when a prefix sums exactly to it.
+    That is what makes a registry close self-cleaning — the just-closed entry
+    is the most recent, so its staging is attributed first — without letting
+    older, long-since-withdrawn staging "explain" a fresh manual balance.
+    Anything left unexplained is money the registry does not know about:
+    the caller warns and never writes it away.
+    """
+    amounts = []
+    for entry in settled_entries:
+        staging = entry.get("staging")
+        if isinstance(staging, dict) \
+                and str(staging.get("monarch_account_id") or "") == acct_id:
+            amounts.append((
+                str(entry.get("closed_on") or ""),
+                float(staging.get("applied_amount_usd")
+                      or _transient_entry_amount(entry)),
+            ))
+    amounts.sort(key=lambda item: item[0], reverse=True)
+    explained = 0.0
+    for _settled_on, amount in amounts:
+        if explained + amount > diff + 0.005:
+            break
+        explained += amount
+    return round(explained, 2), round(diff - explained, 2)
+
+
 def process_transient_adjustments(cookie: str, today: datetime.date | None = None,
                                   registry_path: str | None = None) -> None:
     """Detect resolutions, then apply staging/corrections. Never raises."""
     today = today or datetime.date.today()
-    entries = load_transient_registry(registry_path)
-    if entries is None:
+    all_entries = _read_transient_registry(registry_path)
+    if all_entries is None:
         print("[Transient] Summary: registry unavailable")
         return
+    entries = [e for e in all_entries if e.get("status") == "open"]
+    closed_entries = [e for e in all_entries if e.get("status") == "closed"]
     try:
         accounts = get_monarch_accounts_ext(cookie)
         by_id = {a["id"]: a for a in accounts}
@@ -799,9 +846,15 @@ def process_transient_adjustments(cookie: str, today: datetime.date | None = Non
                           f"{entry.get('title') or entry.get('description', '')} | "
                           f"${_transient_entry_amount(entry):,.2f} | landed {landed}")
 
-        # 2) APPLY staging — each Transient account's target is the SUM of its
-        # unresolved open staging amounts (0 when every entry resolved, which
-        # is what zeroes a cleared entry's contribution).
+        # 2) RECONCILE staging — every Transient account, every run. An
+        # account's target is the SUM of its unresolved open staging amounts
+        # (0 when every entry resolved, which is what zeroes a cleared
+        # entry's contribution). A shortfall against the target is applied
+        # (the target IS the registry's open staging). An EXCESS is written
+        # back only when it is exactly staging left behind by settled
+        # entries (registry closes, or entries resolved in step 1); any
+        # remainder the registry cannot explain is warned about and left
+        # untouched — it may be money staged manually outside the registry.
         staging_targets: dict[str, float] = {}
         for entry in entries:
             staging = entry.get("staging")
@@ -813,20 +866,49 @@ def process_transient_adjustments(cookie: str, today: datetime.date | None = Non
                         staging.get("applied_amount_usd")
                         or _transient_entry_amount(entry)
                     )
+        # Entries resolved in step 1 settle today: for attribution they are
+        # the most recent settled entries for their account.
+        settled_entries = list(closed_entries)
+        for entry in entries:
+            if entry["id"] in resolved:
+                settled = dict(entry)
+                settled["closed_on"] = today.isoformat()
+                settled_entries.append(settled)
+        transient_ids = [a["id"] for a in accounts
+                         if (a.get("displayName") or "") == "Transient"]
+        reconcile_ids = list(staging_targets) + [
+            acct_id for acct_id in transient_ids
+            if acct_id not in staging_targets
+        ]
         staged_total = 0.0
         staged_before = 0.0
         staged_changed = False
-        for acct_id, target in staging_targets.items():
-            target = round(target, 2)
+        for acct_id in reconcile_ids:
+            target = round(staging_targets.get(acct_id, 0.0), 2)
             current = float((by_id.get(acct_id) or {}).get("displayBalance") or 0.0)
             staged_total += target
             staged_before += current
-            if abs(current - target) > 0.005:
+            diff = round(current - target, 2)
+            if abs(diff) <= 0.005:
+                continue
+            name = (by_id.get(acct_id) or {}).get("displayName") or acct_id
+            if diff < 0:
                 update_monarch_account(cookie, acct_id, target)
                 staged_changed = True
                 print(f"[Transient] Staging updated: "
-                      f"{(by_id.get(acct_id) or {}).get('displayName', acct_id)} "
-                      f"${current:,.2f} -> ${target:,.2f}")
+                      f"{name} ${current:,.2f} -> ${target:,.2f}")
+                continue
+            _explained, unexplained = _closed_staging_attribution(
+                settled_entries, acct_id, diff)
+            if unexplained <= 0.005:
+                update_monarch_account(cookie, acct_id, target)
+                staged_changed = True
+                print(f"[Transient] Withdrew closed staging: "
+                      f"{name} ${current:,.2f} -> ${target:,.2f}")
+            else:
+                print(f"[Transient] WARNING: unregistered balance "
+                      f"${unexplained:,.2f} in Transient ({acct_id}) — "
+                      f"not explained by the registry")
 
         # 3) APPLY manual-account corrections — write the corrected amount
         # into the (manual) account itself.

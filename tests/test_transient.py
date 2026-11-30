@@ -3,7 +3,9 @@
 Covers: registry loading (missing/malformed/closed entries), staging-sum
 application (incl. the POC no-write case), detect-before-apply ordering
 (a resolved entry is zeroed, never re-staged), credit matching rules,
-manual-correction application, and the email section rendering.
+manual-correction application, Transient-account reconciliation (closed
+entries' staging withdrawn; unregistered balances warned, never written),
+and the email section rendering.
 """
 
 import datetime
@@ -27,6 +29,7 @@ import sync
 
 TODAY = datetime.date(2026, 11, 30)
 TRANSIENT_ID = "212517796292496161"
+OTHER_TRANSIENT_ID = "219931672014391361"
 
 
 def _poc_entry(**overrides):
@@ -63,6 +66,8 @@ def _accounts(transient_balance=5000.0):
     return [
         {"id": TRANSIENT_ID, "displayName": "Transient",
          "displayBalance": transient_balance, "institution": None},
+        {"id": OTHER_TRANSIENT_ID, "displayName": "Transient",
+         "displayBalance": 0.0, "institution": None},
         {"id": "chase-1", "displayName": "Checking (...8843)",
          "displayBalance": 11400.59, "institution": {"name": "Chase"}},
     ]
@@ -224,6 +229,56 @@ def test_entry_without_check_stays_open(tmp_path, capsys):
     assert "Cleared" not in out
 
 
+# ── Reconcile: closed staging + unregistered balances ─────────────────────────
+
+def test_closed_entry_staging_is_withdrawn(tmp_path, capsys):
+    """The Nov 30 POC-close gap: the entry was closed in the registry while
+    its staging still sat in the account → withdrawn to the $0 target."""
+    closed = _poc_entry(status="closed", closed_on="2026-11-30")
+    writes, out = _run(tmp_path, [closed], _accounts(5000.0), [], capsys)
+    assert writes == [(TRANSIENT_ID, 0.0)]
+    assert "[Transient] Withdrew closed staging: Transient $5,000.00 -> $0.00" in out
+    assert "[Transient] 0 open, $0.00 staged (updated from $5,000.00)" in out
+
+
+def test_second_close_withdraws_via_prefix_attribution(tmp_path, capsys):
+    """Two closes over time: the older entry's staging was already withdrawn,
+    so only the most recent close explains the current excess — attribution
+    is a most-recent-first prefix, not a sum of all closed entries ever."""
+    older = _poc_entry(id="older", status="closed", closed_on="2026-11-28")
+    newer = _poc_entry(id="newer", title="Second move", amount_usd=3000.0,
+                       status="closed", closed_on="2026-11-30")
+    newer["staging"] = dict(newer["staging"], applied_amount_usd=3000.0)
+    writes, out = _run(tmp_path, [older, newer], _accounts(3000.0), [], capsys)
+    assert writes == [(TRANSIENT_ID, 0.0)]
+    assert "Withdrew closed staging" in out
+
+
+def test_unregistered_balance_warns_and_writes_nothing(tmp_path, capsys):
+    """Money in a Transient account that no registry entry explains (e.g.
+    staged manually, here in the OTHER Transient account — reconciliation
+    discovers accounts by name) is warned about, never written away."""
+    accounts = _accounts(0.0)
+    accounts[1]["displayBalance"] = 250.0
+    writes, out = _run(tmp_path, [], accounts, [], capsys)
+    assert writes == []
+    assert (f"[Transient] WARNING: unregistered balance $250.00 in "
+            f"Transient ({OTHER_TRANSIENT_ID}) — not explained by the registry") in out
+    assert "[Transient] 0 open, $0.00 staged (no change)" in out
+
+
+def test_mixed_closed_and_unexplained_warns_and_writes_nothing(tmp_path, capsys):
+    """Closed staging ($5,000) plus an extra unexplained $1,000: the balance
+    cannot be cleanly decomposed, so the safe behavior is to write NOTHING
+    and warn about only the unexplained remainder."""
+    closed = _poc_entry(status="closed", closed_on="2026-11-30")
+    writes, out = _run(tmp_path, [closed], _accounts(6000.0), [], capsys)
+    assert writes == []
+    assert "Withdrew closed staging" not in out
+    assert (f"[Transient] WARNING: unregistered balance $1,000.00 in "
+            f"Transient ({TRANSIENT_ID}) — not explained by the registry") in out
+
+
 # ── Apply: manual-account corrections ─────────────────────────────────────────
 
 def test_manual_correction_writes_account_itself(tmp_path, capsys):
@@ -305,6 +360,12 @@ PF Summary: Indian PF $234,629.00 29.81% | US PF $552,332.00 55.55% | Cash $112,
 Done.
 """
 
+UNREGISTERED_LOG = """\
+PF Summary: Indian PF $234,629.00 29.81% | US PF $552,332.00 55.55% | Cash $112,907.25 14.64% | Total $786,962.00
+[Transient] WARNING: unregistered balance $1,000.00 in Transient (212517796292496161) — not explained by the registry
+[Transient] 0 open, $0.00 staged (no change)
+"""
+
 
 def test_parse_transient_open():
     data = fe.parse(TRANSIENT_LOG)
@@ -355,3 +416,16 @@ def test_email_section_unavailable_note():
 def test_email_section_absent_without_transient_step():
     html = fe.build_html(fe.parse(NO_TRANSIENT_LOG))
     assert "Transient adjustments" not in html
+
+
+def test_parse_transient_unregistered():
+    data = fe.parse(UNREGISTERED_LOG)
+    assert data["transient_seen"] is True
+    assert data["transient_unregistered"] == [("$1,000.00", TRANSIENT_ID)]
+
+
+def test_email_section_shows_unregistered_warning():
+    html = fe.build_html(fe.parse(UNREGISTERED_LOG))
+    assert "Transient adjustments" in html
+    assert ("Unregistered balance in Transient: $1,000.00 — "
+            "tell Krishna if this is a transfer to track") in html

@@ -36,6 +36,7 @@ def parse(text: str) -> dict:
         "home_equity":   None,   # 338415.06
         "transient_open":    [],     # [(id, title, "$5,000.00", 0)]
         "transient_cleared": [],     # [(id, title, "$5,000.00", "2026-12-02")]
+        "transient_unregistered": [],  # [("$1,000.00", "212517796292496161")]
         "transient_error":   None,   # "registry unavailable" | "step failed"
         "transient_seen":    False,  # a [Transient] summary line was in the log
         "warnings":      [],
@@ -151,6 +152,12 @@ def parse(text: str) -> dict:
         if m:
             data["transient_cleared"].append(
                 (m.group(1), m.group(2), f"${m.group(3)}", m.group(4)))
+
+        # [Transient] WARNING: unregistered balance $1,000.00 in Transient (212517796292496161) — not explained by the registry
+        m = re.match(r"\[Transient\] WARNING: unregistered balance \$([0-9,]+\.\d\d) in Transient \((\S+)\)", line_s)
+        if m:
+            data["transient_unregistered"].append((f"${m.group(1)}", m.group(2)))
+            data["transient_seen"] = True
 
         # [Transient] Summary: registry unavailable | step failed
         m = re.match(r"\[Transient\] Summary: (registry unavailable|step failed)", line_s)
@@ -376,9 +383,14 @@ def build_html(data: dict) -> str:
             val = (f'{amount} <span style="color:#555;font-size:12px;">'
                    f'· {days}d open</span>')
             t_rows += _change_row(_html.escape(title), val)
+        for amount, _acct_id in data.get("transient_unregistered", []):
+            t_rows += _sgov_row(
+                f"Unregistered balance in Transient: {amount} — "
+                f"tell Krishna if this is a transfer to track", "")
         if data.get("transient_error"):
             t_rows += _sgov_row(f'Transient step: {_html.escape(data["transient_error"])} — see run log', "")
-        elif not data.get("transient_open") and not data.get("transient_cleared"):
+        elif not data.get("transient_open") and not data.get("transient_cleared") \
+                and not data.get("transient_unregistered"):
             t_rows += _sgov_row("None", "")
         transient_section = _changes_section("Transient adjustments", t_rows)
 
