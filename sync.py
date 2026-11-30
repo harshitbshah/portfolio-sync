@@ -945,9 +945,172 @@ def process_transient_adjustments(cookie: str, today: datetime.date | None = Non
         print("[Transient] Summary: step failed")
 
 
+# ── Overrides: sync-applied sheet overrides ───────────────────────────────────
+# Durable corrections the sync itself re-applies every run, for facts the
+# feeds get wrong for a while (e.g. Kite still showing a pre-split position
+# until Zerodha credits the split shares). Registry at the repo root, same
+# contract as transient-adjustments.json: the sync reads it, never edits it;
+# the morning sweep closes entries from this run's email report (an entry
+# whose fix has landed natively logs "Resolved natively" every run until
+# closed). Runs after sync_indian_portfolio.py has rewritten the Indian tab
+# from Kite and before any totals are read from it. Never raises.
+OVERRIDES_REGISTRY_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "overrides.json"
+)
+INDIAN_PORTFOLIO_TAB = os.getenv("INDIAN_PORTFOLIO_TAB", "Indian Portfolio")
+_INDIAN_TICKER_RE = re.compile(r"^[A-Z][A-Z0-9&]{0,19}$")
+_GAIN_DENOM_RE = re.compile(r"/([0-9]+(?:\.[0-9]+)?)-1,\"\"\)$")
+
+
+def _read_overrides_registry(path: str | None = None) -> list | None:
+    """Return the registry's raw overrides list, or None when unavailable."""
+    path = path or OVERRIDES_REGISTRY_PATH
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        print("[Override] WARNING: registry file not found — skipping overrides")
+        return None
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"[Override] WARNING: registry unreadable ({e}) — skipping overrides")
+        return None
+    entries = data.get("overrides") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        print("[Override] WARNING: registry has no 'overrides' list — skipping overrides")
+        return None
+    return [e for e in entries if isinstance(e, dict)]
+
+
+def _gain_denominator(formula: str) -> float | None:
+    """The cost denominator of a gain formula '=IFERROR(<value>/<cost>-1,"")'."""
+    m = _GAIN_DENOM_RE.search(formula or "")
+    return float(m.group(1)) if m else None
+
+
+def _with_gain_denominator(formula: str, new_denom: float) -> str:
+    return _GAIN_DENOM_RE.sub(
+        lambda _m: f"/{round(new_denom, 2)}-1,\"\")", formula, count=1)
+
+
+def _read_indian_tab(service) -> dict:
+    """Indian Portfolio tab state: per-ticker row/quantity/gain formula,
+    plus the totals row (directly below the last ticker row) and its formula."""
+    result = service.spreadsheets().values().get(
+        spreadsheetId=SHEET_ID, range=f"'{INDIAN_PORTFOLIO_TAB}'!B:E",
+        valueRenderOption="FORMULA",
+    ).execute()
+    rows = result.get("values", [])
+    tickers: dict[str, dict] = {}
+    last_ticker_row = 0
+    for i, row in enumerate(rows):
+        row_num = i + 1
+        if row_num == 1 or not row:
+            continue
+        ticker = row[0].strip() if row else ""
+        if not _INDIAN_TICKER_RE.match(ticker):
+            continue
+        try:
+            qty = int(float(str(row[1]).replace(",", ""))) if len(row) > 1 else 0
+        except (TypeError, ValueError):
+            qty = 0
+        tickers[ticker] = {
+            "row": row_num,
+            "quantity": qty,
+            "gain_formula": row[3] if len(row) > 3 else "",
+        }
+        last_ticker_row = max(last_ticker_row, row_num)
+    total_row = last_ticker_row + 1 if last_ticker_row else None
+    total_formula = ""
+    if total_row and len(rows) >= total_row:
+        trow = rows[total_row - 1]
+        total_formula = trow[3] if len(trow) > 3 else ""
+    return {"tickers": tickers, "total_row": total_row,
+            "total_formula": total_formula}
+
+
+def _apply_stock_split_override(service, entry: dict, tab: dict) -> None:
+    entry_id = entry.get("id")
+    title = entry.get("title") or entry.get("description", "")
+    ticker = str(entry.get("ticker") or "")
+    mult = entry.get("quantity_multiplier")
+    pre = entry.get("expected_pre_quantity")
+    post = entry.get("expected_post_quantity")
+    if not ticker or not isinstance(mult, (int, float)) \
+            or not isinstance(pre, (int, float)) \
+            or not isinstance(post, (int, float)):
+        print(f"[Override] WARNING: {entry_id} stock-split fields incomplete — not applied")
+        return
+    pre, post, mult = int(pre), int(post), float(mult)
+    info = tab["tickers"].get(ticker)
+    if info is None:
+        print(f"[Override] WARNING: {entry_id} ticker {ticker} not in the Indian Portfolio tab — not applied")
+        return
+    qty = info["quantity"]
+    if qty == post:
+        # Zerodha has credited the split shares — the feed is correct now.
+        print(f"[Override] Resolved natively: {entry_id} | {title}")
+        return
+    if qty != pre:
+        print(f"[Override] WARNING: {entry_id} quantity {qty} matches neither pre ({pre}) nor post ({post}) — not applied")
+        return
+    row_denom = _gain_denominator(info["gain_formula"])
+    total_denom = _gain_denominator(tab["total_formula"])
+    if row_denom is None or total_denom is None or not tab["total_row"]:
+        print(f"[Override] WARNING: {entry_id} gain formula shape not recognised — not applied")
+        return
+    # Post-split: quantity x multiplier; the row's cost denominator scales by
+    # the same factor (GOOGLEFINANCE still quotes the pre-split price, so the
+    # live value scales too), and the totals denominator grows by
+    # (multiplier - 1) x the row's pre-split denominator.
+    data = [
+        {"range": f"'{INDIAN_PORTFOLIO_TAB}'!C{info['row']}",
+         "values": [[post]]},
+        {"range": f"'{INDIAN_PORTFOLIO_TAB}'!E{info['row']}",
+         "values": [[_with_gain_denominator(info["gain_formula"],
+                                            row_denom * mult)]]},
+        {"range": f"'{INDIAN_PORTFOLIO_TAB}'!E{tab['total_row']}",
+         "values": [[_with_gain_denominator(
+             tab["total_formula"],
+             total_denom + (mult - 1) * row_denom)]]},
+    ]
+    service.spreadsheets().values().batchUpdate(
+        spreadsheetId=SHEET_ID,
+        body={"valueInputOption": "USER_ENTERED", "data": data},
+    ).execute()
+    print(f"[Override] Applied: {entry_id} | {title} | qty {qty} -> {post}")
+
+
+def process_overrides(registry_path: str | None = None, service=None) -> None:
+    """Apply every open override to the Indian Portfolio tab. Never raises."""
+    overrides = _read_overrides_registry(registry_path)
+    if overrides is None:
+        print("[Override] Summary: registry unavailable")
+        return
+    open_overrides = [o for o in overrides if o.get("status") == "open"]
+    if not open_overrides:
+        print("[Override] 0 open")
+        return
+    try:
+        service = service or _sheets_service(readonly=False)
+        tab = _read_indian_tab(service)
+        for entry in open_overrides:
+            if entry.get("type") == "stock-split":
+                _apply_stock_split_override(service, entry, tab)
+            else:
+                print(f"[Override] WARNING: {entry.get('id')} unknown type {entry.get('type')!r} — not applied")
+    except Exception as e:  # overrides must never fail the sync
+        print(f"[Override] WARNING: override step failed ({e}) — continuing unoverridden")
+        print("[Override] Summary: step failed")
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     cookie = os.environ["MONARCH_COOKIE"]
+
+    # Sync-applied overrides (the Indian tab was just rewritten from Kite by
+    # the previous workflow step; totals are read right after — never fails)
+    print("Applying sync overrides...")
+    process_overrides()
 
     # Zerodha → Monarch
     print("Fetching Indian PF balance from Google Sheets...")

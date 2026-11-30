@@ -37,6 +37,11 @@ def parse(text: str) -> dict:
         "transient_open":    [],     # [(id, title, "$5,000.00", 0)]
         "transient_cleared": [],     # [(id, title, "$5,000.00", "2026-12-02")]
         "transient_unregistered": [],  # [("$1,000.00", "212517796292496161")]
+        "override_applied":  [],     # [(id, title, "1622", "8110")]
+        "override_resolved": [],     # [(id, title)]
+        "override_warnings": [],     # ["<id> quantity 2000 matches neither pre (1622) nor post (8110) — not applied"]
+        "override_error":    None,   # "registry unavailable" | "step failed"
+        "overrides_seen":    False,  # an [Override] marker line was in the log
         "transient_error":   None,   # "registry unavailable" | "step failed"
         "transient_seen":    False,  # a [Transient] summary line was in the log
         "warnings":      [],
@@ -168,6 +173,37 @@ def parse(text: str) -> dict:
         # [Transient] 1 open, $5,000.00 staged (no change)
         if re.match(r"\[Transient\] \d+ open, \$[0-9,]+\.\d\d staged \(", line_s):
             data["transient_seen"] = True
+
+        # [Override] Applied: <id> | <title> | qty 1622 -> 8110
+        m = re.match(r"\[Override\] Applied: (\S+) \| (.+) \| qty (\d+) -> (\d+)", line_s)
+        if m:
+            data["override_applied"].append(
+                (m.group(1), m.group(2), m.group(3), m.group(4)))
+            data["overrides_seen"] = True
+
+        # [Override] Resolved natively: <id> | <title>
+        m = re.match(r"\[Override\] Resolved natively: (\S+) \| (.+)", line_s)
+        if m:
+            data["override_resolved"].append((m.group(1), m.group(2)))
+            data["overrides_seen"] = True
+
+        # [Override] WARNING: <per-entry warning> — registry-load and
+        # step-failure warnings are summarised via the Summary line instead.
+        m = re.match(r"\[Override\] WARNING: (.+)", line_s)
+        if m and not line_s.startswith(("[Override] WARNING: registry",
+                                         "[Override] WARNING: override step failed")):
+            data["override_warnings"].append(m.group(1))
+            data["overrides_seen"] = True
+
+        # [Override] Summary: registry unavailable | step failed
+        m = re.match(r"\[Override\] Summary: (registry unavailable|step failed)", line_s)
+        if m:
+            data["overrides_seen"] = True
+            data["override_error"] = m.group(1)
+
+        # [Override] 0 open
+        if re.match(r"\[Override\] 0 open", line_s):
+            data["overrides_seen"] = True
 
         if re.match(r"(WARNING|ERROR):", line_s):
             data["warnings"].append(line_s)
@@ -394,6 +430,26 @@ def build_html(data: dict) -> str:
             t_rows += _sgov_row("None", "")
         transient_section = _changes_section("Transient adjustments", t_rows)
 
+    # Overrides — sync-applied sheet corrections: applied items by title,
+    # natively-resolved items with a "resolved" marker, warnings as logged.
+    # Rendered only when the sync's override step ran (its marker lines).
+    overrides_section = ""
+    if data.get("overrides_seen"):
+        o_rows = ""
+        for _oid, title, qty_pre, qty_post in data.get("override_applied", []):
+            o_rows += _change_row(_html.escape(title), f"qty {qty_pre} → {qty_post}")
+        for _oid, title in data.get("override_resolved", []):
+            o_rows += _change_row(_html.escape(title),
+                                  _pill("resolved", "#16a34a", "#dcfce7"))
+        for warning in data.get("override_warnings", []):
+            o_rows += _sgov_row(_html.escape(warning), "")
+        if data.get("override_error"):
+            o_rows += _sgov_row(f'Override step: {_html.escape(data["override_error"])} — see run log', "")
+        elif not data.get("override_applied") and not data.get("override_resolved") \
+                and not data.get("override_warnings"):
+            o_rows += _sgov_row("None", "")
+        overrides_section = _changes_section("Overrides", o_rows)
+
     # Footer — run link + always-on Monarch cookie status line (stable prefix, grep-able)
     footer_html = ""
     footer_parts = []
@@ -416,7 +472,7 @@ def build_html(data: dict) -> str:
       <span style="font-size:18px;font-weight:600;">{emoji} Portfolio sync</span>
       <span style="color:#888;margin-left:8px;font-size:13px;">{date_str}</span>
       {f'<div style="margin-top:8px;font-size:26px;font-weight:700;letter-spacing:-0.5px;">{data["net_worth"]}<span style="font-size:13px;font-weight:400;color:#888;margin-left:6px;">net worth</span></div>' if data["net_worth"] else ""}
-    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if sgov_section or uninvested_section or ef_section else ""}{sgov_section}{uninvested_section}{ef_section}{_group_header("Real Estate") if home_section else ""}{home_section}{transient_section}{footer_html}
+    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if sgov_section or uninvested_section or ef_section else ""}{sgov_section}{uninvested_section}{ef_section}{_group_header("Real Estate") if home_section else ""}{home_section}{transient_section}{overrides_section}{footer_html}
   </div>
   <p style="text-align:center;color:#ccc;font-size:11px;margin-top:8px;">portfolio-sync · GitHub Actions</p>
 </div>
