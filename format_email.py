@@ -31,6 +31,7 @@ def parse(text: str) -> dict:
         "sgov":          [],     # [("Robinhood individual (...8902)", 56.76)]
         "uninvested_cash": [],   # [("Robinhood IRA (...8051)", 2624.84)]
         "ef":            [],     # [("Bank", "Chase", 11995.54)]
+        "ef_target":     None,   # 60000.0
         "home_value":    None,   # 732000.0
         "home_mortgage": None,   # 393584.94
         "home_equity":   None,   # 338415.06
@@ -130,6 +131,11 @@ def parse(text: str) -> dict:
         m = re.match(r"\[EF\] ([^|]+)\|([^:]+): \$([0-9.]+)", line_s)
         if m:
             data["ef"].append((m.group(1), m.group(2), float(m.group(3))))
+
+        # [EmergencyFund] Target: $60,000.00
+        m = re.match(r"\[EmergencyFund\] Target: \$([0-9,]+\.\d+)", line_s)
+        if m:
+            data["ef_target"] = float(m.group(1).replace(",", ""))
 
         # [Home] Value: $732,000.00
         m = re.match(r"\[Home\] Value: \$([0-9,]+\.\d+)", line_s)
@@ -392,6 +398,14 @@ def build_html(data: dict) -> str:
                     f'</tr>')
         ef_section = _changes_section("Liquid Reserves", ef_rows)
 
+    # Emergency fund target — one plain machine-parseable line rendered
+    # immediately after the Liquid Reserves section. Present only when the
+    # sync found the target in the sheet; omitted entirely otherwise.
+    ef_target_html = ""
+    if data.get("ef_target") is not None:
+        ef_target_html = (f'\n    <div style="padding:0 24px 16px;font-size:13px;color:#555;">'
+                          f'Emergency fund target: ${data["ef_target"]:,.0f}</div>')
+
     # Real Estate
     home_section = ""
     if data["home_value"] is not None:
@@ -472,7 +486,7 @@ def build_html(data: dict) -> str:
       <span style="font-size:18px;font-weight:600;">{emoji} Portfolio sync</span>
       <span style="color:#888;margin-left:8px;font-size:13px;">{date_str}</span>
       {f'<div style="margin-top:8px;font-size:26px;font-weight:700;letter-spacing:-0.5px;">{data["net_worth"]}<span style="font-size:13px;font-weight:400;color:#888;margin-left:6px;">net worth</span></div>' if data["net_worth"] else ""}
-    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if sgov_section or uninvested_section or ef_section else ""}{sgov_section}{uninvested_section}{ef_section}{_group_header("Real Estate") if home_section else ""}{home_section}{transient_section}{overrides_section}{footer_html}
+    </div>{warning_html}{summary_html}{_group_header("Portfolio Changes") if us_section or indian_section else ""}{us_section}{indian_section}{_group_header("Cash & Liquidity") if sgov_section or uninvested_section or ef_section or ef_target_html else ""}{sgov_section}{uninvested_section}{ef_section}{ef_target_html}{_group_header("Real Estate") if home_section else ""}{home_section}{transient_section}{overrides_section}{footer_html}
   </div>
   <p style="text-align:center;color:#ccc;font-size:11px;margin-top:8px;">portfolio-sync · GitHub Actions</p>
 </div>

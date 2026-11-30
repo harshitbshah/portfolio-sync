@@ -601,6 +601,105 @@ def print_home_value(cookie: str) -> None:
         print(f"[Home] Equity: ${home_value - mortgage:,.2f}")
 
 
+# ── Step 5e: Emergency fund target ────────────────────────────────────────────
+# The Emergency_Funds table at the top of PF Summary is topped up to the
+# emergency-fund target by a plug row (Bond ETF / iShares) whose formula is
+# "=<target>-sum(C<first>:C<last-1>)" — the constant IS the target, and
+# Harshit edits it in the sheet (50000 -> 60000 -> ...). The sync writes only
+# the real accounts' amount cells (Step 4), never the plug row, so the
+# formula and its constant survive every run untouched; this step just reads
+# the target back out and hands it to format_email via a log line.
+_EF_TABLE_HEADER = ("Category", "Institution", "Amount")
+_EF_PLUG_RE = re.compile(r"^=\s*([0-9][0-9,]*(?:\.\d+)?)\s*-\s*SUM\(", re.IGNORECASE)
+_EF_TOTAL_RE = re.compile(r"^=\s*SUM\(", re.IGNORECASE)
+
+
+def _ef_cell_str(row: list, idx: int) -> str:
+    if idx < len(row) and row[idx] is not None:
+        return str(row[idx]).strip()
+    return ""
+
+
+def _ef_parse_amount(cell) -> float | None:
+    if cell is None:
+        return None
+    clean = re.sub(r"[^0-9.\-]", "", str(cell))
+    if not clean or clean in ("-", ".", "-."):
+        return None
+    try:
+        return float(clean)
+    except ValueError:
+        return None
+
+
+def extract_ef_target(formula_rows: list, value_rows: list) -> float | None:
+    """Emergency-fund target from the PF Summary Emergency_Funds table.
+
+    Primary source: the constant in the plug row's formula
+    (``=<target>-sum(...)``) — the last table row topped up by formula.
+    Fallback: the table's total row (blank category/institution, a SUM
+    formula), whose value equals the target by construction. Returns None
+    when the table structure isn't found.
+    """
+    header_idx = None
+    for i, row in enumerate(value_rows):
+        if tuple(_ef_cell_str(row, c) for c in range(3)) == _EF_TABLE_HEADER:
+            header_idx = i
+            break
+    if header_idx is None:
+        return None
+
+    data_rows = []
+    for i in range(header_idx + 1, len(value_rows)):
+        row = value_rows[i]
+        if _ef_cell_str(row, 0) and _ef_cell_str(row, 1):
+            data_rows.append(i)
+        else:
+            break
+    if not data_rows:
+        return None
+
+    # Plug row: the last data row whose amount formula is <constant>-SUM(...).
+    for i in reversed(data_rows):
+        frow = formula_rows[i] if i < len(formula_rows) else []
+        m = _EF_PLUG_RE.match(_ef_cell_str(frow, 2))
+        if m:
+            return float(m.group(1).replace(",", ""))
+
+    # Fallback: the total row directly below the data rows.
+    last = data_rows[-1]
+    for i in range(last + 1, min(last + 3, len(value_rows))):
+        if _ef_cell_str(value_rows[i], 0) or _ef_cell_str(value_rows[i], 1):
+            continue
+        frow = formula_rows[i] if i < len(formula_rows) else []
+        if _EF_TOTAL_RE.match(_ef_cell_str(frow, 2)):
+            cell = value_rows[i][2] if len(value_rows[i]) > 2 else None
+            return _ef_parse_amount(cell)
+    return None
+
+
+def print_ef_target(service=None) -> float | None:
+    """Emit the [EmergencyFund] log line for format_email. Never raises."""
+    try:
+        service = service or _sheets_service(readonly=True)
+        values = service.spreadsheets().values().get(
+            spreadsheetId=SHEET_ID, range=f"'{SHEET_TAB}'",
+        ).execute().get("values", [])
+        formulas = service.spreadsheets().values().get(
+            spreadsheetId=SHEET_ID, range=f"'{SHEET_TAB}'",
+            valueRenderOption="FORMULA",
+        ).execute().get("values", [])
+        target = extract_ef_target(formulas, values)
+    except Exception as e:  # the EF target must never fail the sync
+        print(f"  WARNING: emergency fund target read failed ({e})", file=sys.stderr)
+        target = None
+    if target is None:
+        print("[EmergencyFund] WARNING: target not found in PF Summary — email line omitted")
+        return None
+    print(f"[EmergencyFund] Target: ${target:,.2f}")
+    return target
+
+
 # ── Step 7: Transient adjustments ─────────────────────────────────────────────
 # Registry of temporary net-worth distortions (in-flight transfers staged in a
 # manual "Transient" Monarch account, manual-account corrections, corporate
@@ -1140,6 +1239,7 @@ if __name__ == "__main__":
 
     print("Emergency fund balances:")
     print_ef_breakdown(balances)
+    print_ef_target()
 
     print("\nFetching home value from Monarch...")
     print_home_value(cookie)
