@@ -1,1 +1,18 @@
-{"overrides":[{"description":"Interarch Building Products 1-for-5 split (face value ₹10 → ₹2), record date Nov 30, 2026. Kite still shows the pre-split position; Zerodha credits the split shares ~Dec 2, 2026. Until then the sync rewrites quantity and cost basis to post-split values.","expected_post_quantity":8110,"expected_pre_quantity":1622,"id":"interarch-split-2026-11-30","quantity_multiplier":5,"status":"open","ticker":"INTERARCH","title":"Interarch 1:5 split","type":"stock-split"}],"version":1}
+{
+ "overrides": [
+  {
+   "closed_on": "2026-12-01",
+   "description": "Interarch Building Products 1-for-5 split (face value \u20b910 \u2192 \u20b92), record date Nov 30, 2026. Kite still shows the pre-split position; Zerodha credits the split shares ~Dec 2, 2026. Until then the sync rewrites quantity and cost basis to post-split values.",
+   "expected_post_quantity": 8110,
+   "expected_pre_quantity": 1622,
+   "id": "interarch-split-2026-11-30",
+   "quantity_multiplier": 5,
+   "resolution_note": "Resolved natively Dec 1, 2026: Kite showed the post-split quantity 8110 on its own (CDSL credited 8,110 new Rs.2 FV shares Dec 1; Zerodha split-credit notice same morning). Sync run #431 logged Resolved natively and applied nothing. Entry closed by Krishna Dec 1, 2026.",
+   "status": "closed",
+   "ticker": "INTERARCH",
+   "title": "Interarch 1:5 split",
+   "type": "stock-split"
+  }
+ ],
+ "version": 1
+}
