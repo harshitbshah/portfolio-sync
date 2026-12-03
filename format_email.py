@@ -36,6 +36,7 @@ def parse(text: str) -> dict:
         "home_mortgage": None,   # 393584.94
         "home_equity":   None,   # 338415.06
         "transient_open":    [],     # [(id, title, "$5,000.00", 0)]
+        "transient_margin_cover": {},  # {id: (amount_inr, fx_rate)} — open entries covering the Zerodha margin
         "transient_cleared": [],     # [(id, title, "$5,000.00", "2026-12-02")]
         "transient_unregistered": [],  # [("$1,000.00", "212517796292496161")]
         "override_applied":  [],     # [(id, title, "1622", "8110")]
@@ -157,6 +158,12 @@ def parse(text: str) -> dict:
         if m:
             data["transient_open"].append(
                 (m.group(1), m.group(2), f"${m.group(3)}", int(m.group(4))))
+
+        # [Transient] Open: <id> | ... | margin-cover: INR 1,250,000.00 @ 0.010781
+        m = re.match(r"\[Transient\] Open: (\S+) \| .* \| margin-cover: INR ([0-9,]+\.\d\d) @ ([0-9.]+)", line_s)
+        if m:
+            data["transient_margin_cover"][m.group(1)] = (
+                float(m.group(2).replace(",", "")), float(m.group(3)))
 
         # [Transient] Cleared: <id> | <title> | $5,000.00 | landed 2026-12-02
         m = re.match(r"\[Transient\] Cleared: (\S+) \| (.+) \| \$([0-9,]+\.\d\d) \| landed (\d{4}-\d{2}-\d{2})", line_s)
@@ -353,27 +360,41 @@ def build_html(data: dict) -> str:
                       f'</tr>')
         sgov_section = _changes_section("SGOV (0–3M Treasury)", sgov_rows)
 
-    # Uninvested cash breakdown — USD cash positions, plus the Zerodha margin
-    # cash as an INR row when it clears the display gate (negative or > 1000).
-    # The Total row sums USD rows only; it is labeled "Total (USD)" whenever
-    # the INR row is present so the two currencies are never added together.
+    # Uninvested cash breakdown — split into US and India groups so the two
+    # currencies are never visually added together. The US total sums USD
+    # rows only and is labeled "US total". The Zerodha margin cash (INR,
+    # shown when it clears the display gate: negative or > 1000) renders
+    # under the India group with a "not in totals" note — EXCEPT while an
+    # open transient adjustment covers it (the staged proceeds include the
+    # margin): then the margin line moves into the Transient adjustments
+    # section as that item's breakdown, so the figure appears in one place.
     margin = data["zerodha_margin"]
     zerodha_inr = margin if margin is not None and (margin < 0 or margin > 1000) else None
+    _cover = data.get("transient_margin_cover") or {}
+    _open_ids = {t[0] for t in data.get("transient_open", [])}
+    margin_covered = bool(_cover) and bool(_open_ids & set(_cover))
+    show_margin = zerodha_inr is not None and not margin_covered
     uninvested_section = ""
-    if data["uninvested_cash"] or zerodha_inr is not None:
+    if data["uninvested_cash"] or show_margin:
         cash_rows = ""
-        total_uninvested = 0.0
-        for name, value in sorted(data["uninvested_cash"], key=lambda x: -x[1]):
-            total_uninvested += value
-            cash_rows += _sgov_row(name, f"${value:,.0f}")
-        if zerodha_inr is not None:
-            cash_rows += _sgov_row("Zerodha Margin", f"₹{zerodha_inr:,.2f}")
         if data["uninvested_cash"]:
-            total_label = "Total (USD)" if zerodha_inr is not None else "Total"
+            cash_rows += (f'\n      <tr><td colspan="2" style="padding:6px 0 2px;'
+                          f'font-size:11px;color:#888;text-transform:uppercase;'
+                          f'letter-spacing:0.8px;font-weight:700;">US</td></tr>')
+            total_uninvested = 0.0
+            for name, value in sorted(data["uninvested_cash"], key=lambda x: -x[1]):
+                total_uninvested += value
+                cash_rows += _sgov_row(name, f"${value:,.0f}")
             cash_rows += (f'\n      <tr style="border-top:1px solid #f0f0f0;">'
-                          f'<td style="padding:5px 0 2px;font-size:12px;font-weight:600;">{total_label}</td>'
+                          f'<td style="padding:5px 0 2px;font-size:12px;font-weight:600;">US total</td>'
                           f'<td style="padding:5px 0 2px;font-size:12px;text-align:right;font-family:monospace;font-weight:600;">${total_uninvested:,.0f}</td>'
                           f'</tr>')
+        if show_margin:
+            cash_rows += (f'\n      <tr><td colspan="2" style="padding:6px 0 2px;'
+                          f'font-size:11px;color:#888;text-transform:uppercase;'
+                          f'letter-spacing:0.8px;font-weight:700;">India</td></tr>')
+            cash_rows += _sgov_row("Zerodha Margin", f"₹{zerodha_inr:,.2f}")
+            cash_rows += _sgov_row("Not included in net-worth totals", "")
         uninvested_section = _changes_section("Uninvested Cash", cash_rows)
 
     # Liquid Reserves breakdown — grouped by category
@@ -433,6 +454,14 @@ def build_html(data: dict) -> str:
             val = (f'{amount} <span style="color:#555;font-size:12px;">'
                    f'· {days}d open</span>')
             t_rows += _change_row(_html.escape(title), val)
+            cover = (data.get("transient_margin_cover") or {}).get(_tid)
+            if cover and zerodha_inr is not None:
+                amount_inr, fx = cover
+                avail_inr = min(max(zerodha_inr, 0.0), amount_inr)
+                settle_inr = amount_inr - avail_inr
+                t_rows += _sgov_row(
+                    f"Available margin ₹{avail_inr:,.2f} (≈ ${avail_inr * fx:,.0f}) · "
+                    f"Settling ₹{settle_inr:,.2f} (≈ ${settle_inr * fx:,.0f})", "")
         for amount, _acct_id in data.get("transient_unregistered", []):
             t_rows += _sgov_row(
                 f"Unregistered balance in Transient: {amount} — "

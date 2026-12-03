@@ -1029,10 +1029,16 @@ def process_transient_adjustments(cookie: str, today: datetime.date | None = Non
         # 4) REPORT the still-open entries for the email section.
         open_entries = [e for e in entries if e["id"] not in resolved]
         for entry in open_entries:
-            print(f"[Transient] Open: {entry['id']} | "
-                  f"{entry.get('title') or entry.get('description', '')} | "
-                  f"${_transient_entry_amount(entry):,.2f} | "
-                  f"{_transient_days_open(entry, today)}d open")
+            line = (f"[Transient] Open: {entry['id']} | "
+                    f"{entry.get('title') or entry.get('description', '')} | "
+                    f"${_transient_entry_amount(entry):,.2f} | "
+                    f"{_transient_days_open(entry, today)}d open")
+            if entry.get("covers_zerodha_margin") and entry.get("amount_inr"):
+                amount_inr = float(entry["amount_inr"])
+                fx = float(entry.get("fx_rate") or 0) \
+                    or _transient_entry_amount(entry) / amount_inr
+                line += f" | margin-cover: INR {amount_inr:,.2f} @ {fx:.6f}"
+            print(line)
         if staged_changed:
             print(f"[Transient] {len(open_entries)} open, ${staged_total:,.2f} "
                   f"staged (updated from ${staged_before:,.2f})")

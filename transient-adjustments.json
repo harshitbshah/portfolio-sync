@@ -37,6 +37,7 @@
    "amount_usd": 13476.25,
    "amount_inr": 1250000,
    "fx_rate": 0.010781,
+   "covers_zerodha_margin": true,
    "resolution": "The \u20b912.5L cash is invested (then visible in Zerodha holdings) or Harshit directs a close. No automatic detection: margin cash is not a Monarch transaction.",
    "source_account": "Zerodha (manual)",
    "destination_account": "Zerodha cash / margin",

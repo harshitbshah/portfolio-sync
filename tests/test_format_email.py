@@ -481,18 +481,106 @@ class TestBuildHtml:
         assert "Uninvested Cash" in html
         assert "₹524,111.36" in html
         assert html.count("524,111.36") == 1
-        assert "Total (USD)" in html
+        assert "US total" in html
         assert "$2,625" in html
         # 2624.84 + 524111.36 must never appear as a combined total.
         assert "$526,736" not in html
 
-    def test_uninvested_total_label_plain_without_inr_row(self):
+    def test_uninvested_total_labeled_us_total_without_inr_row(self):
         html = fe.build_html(self._quiet(
             uninvested_cash=[("Robinhood IRA (...8051)", 2624.84)],
         ))
         assert "Uninvested Cash" in html
+        assert "US total" in html
         assert "Total (USD)" not in html
         assert "$2,625" in html
+
+    # ── Margin-cover (transient staging includes the Zerodha margin) ──────
+
+    COVER_OPEN = [("zerodha-cash", "Zerodha cash ₹12.5L", "$13,476.25", 0)]
+    COVER_MAP = {"zerodha-cash": (1250000.0, 0.010781)}
+
+    def test_parse_margin_cover(self):
+        log = ("[Indian] Margin: 623660.38\n"
+               "[Transient] Open: zerodha-cash | Zerodha cash ₹12.5L | "
+               "$13,476.25 | 0d open | margin-cover: INR 1,250,000.00 @ 0.010781\n"
+               "[Transient] 1 open, $13,476.25 staged (no change)\n")
+        data = fe.parse(log)
+        assert data["transient_margin_cover"] == {"zerodha-cash": (1250000.0, 0.010781)}
+        assert data["transient_open"][0][0] == "zerodha-cash"
+
+    def test_margin_covered_moves_line_into_transient_section(self):
+        html = fe.build_html(self._quiet(
+            uninvested_cash=[("Individual - TOD (...2042)", 2.0)],
+            zerodha_margin=623660.38,
+            transient_seen=True,
+            transient_open=self.COVER_OPEN,
+            transient_margin_cover=self.COVER_MAP,
+        ))
+        # The margin figure lives only in the Transient breakdown now.
+        assert "Zerodha Margin" not in html
+        assert html.count("623,660.38") == 1
+        assert "Available margin ₹623,660.38 (≈ $6,724)" in html
+        assert "Settling ₹626,339.62 (≈ $6,753)" in html
+        assert "US total" in html
+
+    def test_margin_not_covered_shows_india_group_with_note(self):
+        html = fe.build_html(self._quiet(
+            uninvested_cash=[("Individual - TOD (...2042)", 2.0)],
+            zerodha_margin=623660.38,
+        ))
+        assert "Zerodha Margin" in html
+        assert "Not included in net-worth totals" in html
+        assert "Available margin" not in html
+
+    def test_margin_cover_caps_available_at_staged_amount(self):
+        html = fe.build_html(self._quiet(
+            zerodha_margin=1400000.0,
+            transient_seen=True,
+            transient_open=self.COVER_OPEN,
+            transient_margin_cover=self.COVER_MAP,
+        ))
+        assert "Available margin ₹1,250,000.00 (≈ $13,476)" in html
+        assert "Settling ₹0.00 (≈ $0)" in html
+
+    def test_margin_cover_negative_margin_all_settling(self):
+        html = fe.build_html(self._quiet(
+            zerodha_margin=-2000.0,
+            transient_seen=True,
+            transient_open=self.COVER_OPEN,
+            transient_margin_cover=self.COVER_MAP,
+        ))
+        assert "Available margin ₹0.00 (≈ $0)" in html
+        assert "Settling ₹1,250,000.00 (≈ $13,476)" in html
+
+    def test_margin_cover_below_display_gate_no_breakdown(self):
+        html = fe.build_html(self._quiet(
+            zerodha_margin=500.0,
+            transient_seen=True,
+            transient_open=self.COVER_OPEN,
+            transient_margin_cover=self.COVER_MAP,
+        ))
+        assert "Available margin" not in html
+        assert "Zerodha Margin" not in html
+
+    def test_margin_cover_only_applies_to_covering_entry(self):
+        html = fe.build_html(self._quiet(
+            zerodha_margin=623660.38,
+            transient_seen=True,
+            transient_open=[
+                ("other", "Other transfer", "$1,000.00", 1),
+                ("zerodha-cash", "Zerodha cash ₹12.5L", "$13,476.25", 0),
+            ],
+            transient_margin_cover=self.COVER_MAP,
+        ))
+        assert html.count("Available margin") == 1
+        assert "Zerodha Margin" not in html
+
+    def test_margin_only_no_usd_cash_india_group_without_us_total(self):
+        html = fe.build_html(self._quiet(zerodha_margin=5000.0))
+        assert "Uninvested Cash" in html
+        assert "Zerodha Margin" in html
+        assert "US total" not in html
 
     def test_ef_grouped_by_category(self):
         html = fe.build_html(self._quiet(ef=[
