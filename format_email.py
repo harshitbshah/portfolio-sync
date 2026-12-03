@@ -460,8 +460,11 @@ def build_html(data: dict) -> str:
                 avail_inr = min(max(zerodha_inr, 0.0), amount_inr)
                 settle_inr = amount_inr - avail_inr
                 t_rows += _sgov_row(
-                    f"Available margin ₹{avail_inr:,.2f} (≈ ${avail_inr * fx:,.0f}) · "
-                    f"Settling ₹{settle_inr:,.2f} (≈ ${settle_inr * fx:,.0f})", "")
+                    "↳ Available margin",
+                    f"₹{avail_inr:,.2f} (≈ ${avail_inr * fx:,.0f})")
+                t_rows += _sgov_row(
+                    "↳ Settling",
+                    f"₹{settle_inr:,.2f} (≈ ${settle_inr * fx:,.0f})")
         for amount, _acct_id in data.get("transient_unregistered", []):
             t_rows += _sgov_row(
                 f"Unregistered balance in Transient: {amount} — "

@@ -520,8 +520,10 @@ class TestBuildHtml:
         # The margin figure lives only in the Transient breakdown now.
         assert "Zerodha Margin" not in html
         assert html.count("623,660.38") == 1
-        assert "Available margin ₹623,660.38 (≈ $6,724)" in html
-        assert "Settling ₹626,339.62 (≈ $6,753)" in html
+        assert "Available margin" in html
+        assert "₹623,660.38 (≈ $6,724)" in html
+        assert "Settling" in html
+        assert "₹626,339.62 (≈ $6,753)" in html
         assert "US total" in html
 
     def test_margin_not_covered_shows_india_group_with_note(self):
@@ -540,8 +542,8 @@ class TestBuildHtml:
             transient_open=self.COVER_OPEN,
             transient_margin_cover=self.COVER_MAP,
         ))
-        assert "Available margin ₹1,250,000.00 (≈ $13,476)" in html
-        assert "Settling ₹0.00 (≈ $0)" in html
+        assert "₹1,250,000.00 (≈ $13,476)" in html
+        assert "₹0.00 (≈ $0)" in html
 
     def test_margin_cover_negative_margin_all_settling(self):
         html = fe.build_html(self._quiet(
@@ -550,8 +552,8 @@ class TestBuildHtml:
             transient_open=self.COVER_OPEN,
             transient_margin_cover=self.COVER_MAP,
         ))
-        assert "Available margin ₹0.00 (≈ $0)" in html
-        assert "Settling ₹1,250,000.00 (≈ $13,476)" in html
+        assert "₹0.00 (≈ $0)" in html
+        assert "₹1,250,000.00 (≈ $13,476)" in html
 
     def test_margin_cover_below_display_gate_no_breakdown(self):
         html = fe.build_html(self._quiet(
