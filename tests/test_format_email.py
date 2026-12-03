@@ -481,19 +481,28 @@ class TestBuildHtml:
         assert "Uninvested Cash" in html
         assert "₹524,111.36" in html
         assert html.count("524,111.36") == 1
-        assert "US total" in html
+        assert "US total" not in html  # single USD line — total suppressed
         assert "$2,625" in html
         # 2624.84 + 524111.36 must never appear as a combined total.
         assert "$526,736" not in html
 
     def test_uninvested_total_labeled_us_total_without_inr_row(self):
         html = fe.build_html(self._quiet(
-            uninvested_cash=[("Robinhood IRA (...8051)", 2624.84)],
+            uninvested_cash=[("Robinhood IRA (...8051)", 2624.84),
+                             ("Individual - TOD (...2042)", 2.0)],
         ))
         assert "Uninvested Cash" in html
         assert "US total" in html
         assert "Total (USD)" not in html
-        assert "$2,625" in html
+        assert "$2,627" in html
+
+    def test_uninvested_single_usd_line_suppresses_total(self):
+        html = fe.build_html(self._quiet(
+            uninvested_cash=[("Individual - TOD (...2042)", 2.0)],
+        ))
+        assert "Uninvested Cash" in html
+        assert "US total" not in html
+        assert "$2" in html
 
     # ── Margin-cover (transient staging includes the Zerodha margin) ──────
 
@@ -524,7 +533,7 @@ class TestBuildHtml:
         assert "₹623,660.38 (≈ $6,724)" in html
         assert "Settling" in html
         assert "₹626,339.62 (≈ $6,753)" in html
-        assert "US total" in html
+        assert "US total" not in html  # single USD line — total suppressed
 
     def test_margin_not_covered_shows_india_group_with_note(self):
         html = fe.build_html(self._quiet(

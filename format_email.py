@@ -385,10 +385,13 @@ def build_html(data: dict) -> str:
             for name, value in sorted(data["uninvested_cash"], key=lambda x: -x[1]):
                 total_uninvested += value
                 cash_rows += _sgov_row(name, f"${value:,.0f}")
-            cash_rows += (f'\n      <tr style="border-top:1px solid #f0f0f0;">'
-                          f'<td style="padding:5px 0 2px;font-size:12px;font-weight:600;">US total</td>'
-                          f'<td style="padding:5px 0 2px;font-size:12px;text-align:right;font-family:monospace;font-weight:600;">${total_uninvested:,.0f}</td>'
-                          f'</tr>')
+            # The total row only earns its place with 2+ account lines —
+            # with a single line it just repeats that line.
+            if len(data["uninvested_cash"]) > 1:
+                cash_rows += (f'\n      <tr style="border-top:1px solid #f0f0f0;">'
+                              f'<td style="padding:5px 0 2px;font-size:12px;font-weight:600;">US total</td>'
+                              f'<td style="padding:5px 0 2px;font-size:12px;text-align:right;font-family:monospace;font-weight:600;">${total_uninvested:,.0f}</td>'
+                              f'</tr>')
         if show_margin:
             cash_rows += (f'\n      <tr><td colspan="2" style="padding:6px 0 2px;'
                           f'font-size:11px;color:#888;text-transform:uppercase;'
