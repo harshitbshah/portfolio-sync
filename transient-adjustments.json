@@ -33,7 +33,7 @@
    "title": "Zerodha cash \u20b912.5L",
    "description": "Sold Interarch (~\u20b925L) on Dec 3, 2026 and bought NRB Bearings (~\u20b912.5L) the same day; the NRB buy lands in Zerodha holdings via Kite T1. The remaining ~\u20b912.5L of sale proceeds is cash at Zerodha: \u20b96,23,660.38 available as margin on Dec 3, the rest settling in ~2 days. Zerodha margin cash never enters the Zerodha Monarch balance (holdings only), so the full \u20b912,50,000 is staged at the Dec 3, 2026 Frankfurter rate 0.010781 = $13,476.25 until the cash is invested or Harshit directs a close.",
    "opened": "2026-12-03",
-   "status": "open",
+   "status": "closed",
    "amount_usd": 13476.25,
    "amount_inr": 1250000,
    "fx_rate": 0.010781,
@@ -45,7 +45,9 @@
     "monarch_account_id": "212517796292496161",
     "monarch_account_name": "Transient",
     "applied_amount_usd": 13476.25
-   }
+   },
+   "closed_on": "2026-12-07",
+   "resolution_note": "Closed at Harshit direction Dec 7, 2026."
   }
  ],
  "version": 1
