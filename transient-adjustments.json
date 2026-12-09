@@ -16,7 +16,7 @@
    "poc": true,
    "resolution": "A $5,000 credit lands in the Chase account",
    "closed_on": "2026-11-30",
-   "resolution_note": "Closed by Harshit Nov 30, 2026 \u2014 POC complete; hypothetical transfer, no credit ever landed; staging withdrawn.",
+   "resolution_note": "Closed by Harshit Nov 30, 2026 — POC complete; hypothetical transfer, no credit ever landed; staging withdrawn.",
    "source_account": "Robinhood (feed)",
    "staging": {
     "applied_amount_usd": 5000.0,
@@ -24,21 +24,21 @@
     "monarch_account_name": "Transient"
    },
    "status": "closed",
-   "title": "Robinhood \u2192 Chase",
+   "title": "Robinhood → Chase",
    "type": "in-flight-transfer"
   },
   {
    "id": "zerodha-interarch-proceeds-2026-12-03",
    "type": "in-flight-transfer",
-   "title": "Zerodha cash \u20b912.5L",
-   "description": "Sold Interarch (~\u20b925L) on Dec 3, 2026 and bought NRB Bearings (~\u20b912.5L) the same day; the NRB buy lands in Zerodha holdings via Kite T1. The remaining ~\u20b912.5L of sale proceeds is cash at Zerodha: \u20b96,23,660.38 available as margin on Dec 3, the rest settling in ~2 days. Zerodha margin cash never enters the Zerodha Monarch balance (holdings only), so the full \u20b912,50,000 is staged at the Dec 3, 2026 Frankfurter rate 0.010781 = $13,476.25 until the cash is invested or Harshit directs a close.",
+   "title": "Zerodha cash ₹12.5L",
+   "description": "Sold Interarch (~₹25L) on Dec 3, 2026 and bought NRB Bearings (~₹12.5L) the same day; the NRB buy lands in Zerodha holdings via Kite T1. The remaining ~₹12.5L of sale proceeds is cash at Zerodha: ₹6,23,660.38 available as margin on Dec 3, the rest settling in ~2 days. Zerodha margin cash never enters the Zerodha Monarch balance (holdings only), so the full ₹12,50,000 is staged at the Dec 3, 2026 Frankfurter rate 0.010781 = $13,476.25 until the cash is invested or Harshit directs a close.",
    "opened": "2026-12-03",
    "status": "closed",
    "amount_usd": 13476.25,
    "amount_inr": 1250000,
    "fx_rate": 0.010781,
    "covers_zerodha_margin": true,
-   "resolution": "The \u20b912.5L cash is invested (then visible in Zerodha holdings) or Harshit directs a close. No automatic detection: margin cash is not a Monarch transaction.",
+   "resolution": "The ₹12.5L cash is invested (then visible in Zerodha holdings) or Harshit directs a close. No automatic detection: margin cash is not a Monarch transaction.",
    "source_account": "Zerodha (manual)",
    "destination_account": "Zerodha cash / margin",
    "staging": {
@@ -48,6 +48,30 @@
    },
    "closed_on": "2026-12-07",
    "resolution_note": "Closed at Harshit direction Dec 7, 2026."
+  },
+  {
+   "id": "zerodha-gravita-goodluck-cash-2026-12-09",
+   "type": "in-flight-transfer",
+   "title": "Zerodha cash ₹6.82L",
+   "description": "Sold Gravita ₹26.98 lacs and bought Goodluck ₹20.16 lacs on Dec 9, 2026; remaining ₹6,82,000 is cash at Zerodha awaiting settlement/investment. Zerodha margin cash never enters the Zerodha Monarch balance (holdings only), so the full ₹6,82,000 is staged at the Dec 8, 2026 Frankfurter rate 0.010806 = $7,369.69 until the cash is invested or Harshit directs a close.",
+   "opened": "2026-12-09",
+   "status": "open",
+   "amount_usd": 7369.69,
+   "amount_inr": 682000,
+   "fx_rate": 0.010806,
+   "covers_zerodha_margin": true,
+   "check": {
+    "kind": "manual",
+    "note": "No automatic detection: margin cash is not a Monarch transaction. Closes when invested or Harshit directs."
+   },
+   "resolution": "The ₹6.82L cash is invested (then visible in Zerodha holdings) or Harshit directs a close. No automatic detection: margin cash is not a Monarch transaction.",
+   "source_account": "Zerodha (manual)",
+   "destination_account": "Zerodha cash / margin",
+   "staging": {
+    "monarch_account_id": "212517796292496161",
+    "monarch_account_name": "Transient",
+    "applied_amount_usd": 7369.69
+   }
   }
  ],
  "version": 1
