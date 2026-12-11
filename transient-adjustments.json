@@ -55,7 +55,7 @@
    "title": "Zerodha cash ₹6.82L",
    "description": "Sold Gravita ₹26.98 lacs and bought Goodluck ₹20.16 lacs on Dec 9, 2026; remaining ₹6,82,000 is cash at Zerodha awaiting settlement/investment. Zerodha margin cash never enters the Zerodha Monarch balance (holdings only), so the full ₹6,82,000 is staged at the Dec 8, 2026 Frankfurter rate 0.010806 = $7,369.69 until the cash is invested or Harshit directs a close.",
    "opened": "2026-12-09",
-   "status": "open",
+   "status": "closed",
    "amount_usd": 7369.69,
    "amount_inr": 682000,
    "fx_rate": 0.010806,
@@ -71,7 +71,9 @@
     "monarch_account_id": "212517796292496161",
     "monarch_account_name": "Transient",
     "applied_amount_usd": 7369.69
-   }
+   },
+   "closed_on": "2026-12-11",
+   "resolution_note": "Removed at Harshit's direction Dec 11, 2026."
   }
  ],
  "version": 1
