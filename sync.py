@@ -1158,25 +1158,14 @@ def _apply_stock_split_override(service, entry: dict, tab: dict) -> None:
     if qty != pre:
         print(f"[Override] WARNING: {entry_id} quantity {qty} matches neither pre ({pre}) nor post ({post}) — not applied")
         return
-    row_denom = _gain_denominator(info["gain_formula"])
-    total_denom = _gain_denominator(tab["total_formula"])
-    if row_denom is None or total_denom is None or not tab["total_row"]:
-        print(f"[Override] WARNING: {entry_id} gain formula shape not recognised — not applied")
-        return
-    # Post-split: quantity x multiplier; the row's cost denominator scales by
-    # the same factor (GOOGLEFINANCE still quotes the pre-split price, so the
-    # live value scales too), and the totals denominator grows by
-    # (multiplier - 1) x the row's pre-split denominator.
+    # Post-split/bonus: quantity x multiplier only. The price already trades
+    # ex-split/ex-bonus, so value is restored by quantity alone; total cost
+    # (the gain-formula denominator) is unchanged, keeping gain % correct.
+    # (Scaling the denominator, as before Dec 24, 2026, broke SBCL gain %:
+    # -41.6% shown vs +75.3% true.)
     data = [
         {"range": f"'{INDIAN_PORTFOLIO_TAB}'!C{info['row']}",
          "values": [[post]]},
-        {"range": f"'{INDIAN_PORTFOLIO_TAB}'!E{info['row']}",
-         "values": [[_with_gain_denominator(info["gain_formula"],
-                                            row_denom * mult)]]},
-        {"range": f"'{INDIAN_PORTFOLIO_TAB}'!E{tab['total_row']}",
-         "values": [[_with_gain_denominator(
-             tab["total_formula"],
-             total_denom + (mult - 1) * row_denom)]]},
     ]
     service.spreadsheets().values().batchUpdate(
         spreadsheetId=SHEET_ID,
