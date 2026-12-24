@@ -2,7 +2,7 @@
  "overrides": [
   {
    "closed_on": "2026-12-01",
-   "description": "Interarch Building Products 1-for-5 split (face value \u20b910 \u2192 \u20b92), record date Nov 30, 2026. Kite still shows the pre-split position; Zerodha credits the split shares ~Dec 2, 2026. Until then the sync rewrites quantity and cost basis to post-split values.",
+   "description": "Interarch Building Products 1-for-5 split (face value ₹10 → ₹2), record date Nov 30, 2026. Kite still shows the pre-split position; Zerodha credits the split shares ~Dec 2, 2026. Until then the sync rewrites quantity and cost basis to post-split values.",
    "expected_post_quantity": 8110,
    "expected_pre_quantity": 1622,
    "id": "interarch-split-2026-11-30",
@@ -12,6 +12,17 @@
    "ticker": "INTERARCH",
    "title": "Interarch 1:5 split",
    "type": "stock-split"
+  },
+  {
+   "id": "sbcl-bonus-2026-12-24",
+   "type": "stock-split",
+   "ticker": "SBCL",
+   "title": "SBCL 2:1 bonus",
+   "description": "Shivalik Bimetal Controls 2:1 bonus issue (2 new shares per 1 held), record date Dec 24, 2026; bonus shares credited by 12 PM IST Dec 28, 2026. Price trades ex-bonus from Dec 24 while Kite still shows pre-bonus quantity 2908, understating value by two-thirds. Until credit, sync rewrites quantity and cost basis to post-bonus values (8724).",
+   "quantity_multiplier": 3,
+   "expected_pre_quantity": 2908,
+   "expected_post_quantity": 8724,
+   "status": "open"
   }
  ],
  "version": 1
