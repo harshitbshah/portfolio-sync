@@ -81,7 +81,7 @@
    "title": "Zerodha cash ₹4.65L",
    "description": "Sold Saregama and bought more Happy Forging on Dec 24, 2026 (IST); remaining ₹4,65,000 is cash at Zerodha awaiting settlement, to be added to Jash once settled. Zerodha margin cash never enters the Zerodha Monarch balance (holdings only), so the full ₹4,65,000 is staged at the Dec 23, 2026 ECB/Frankfurter rate 0.0107701 = $5008.10 until the cash is invested in Jash or Harshit directs a close.",
    "opened": "2026-12-24",
-   "status": "open",
+   "status": "closed",
    "amount_usd": 5008.1,
    "amount_inr": 465000,
    "fx_rate": 0.0107701,
@@ -97,6 +97,32 @@
     "monarch_account_id": "212517796292496161",
     "monarch_account_name": "Transient",
     "applied_amount_usd": 5008.1
+   },
+   "closed_on": "2026-12-28",
+   "resolution_note": "Replaced Dec 28, 2026 by zerodha-cash-2026-12-28 (~₹13L total) at Harshit direction after Dec 28 India trades."
+  },
+  {
+   "id": "zerodha-cash-2026-12-28",
+   "type": "in-flight-transfer",
+   "title": "Zerodha cash ~₹13L",
+   "description": "Approx ₹13,00,000 total cash at Zerodha after Dec 28, 2026 India trades (exited CUMI, MANORAMA, DEEDEV; initiated COHANCE, TEMPSENS, HNDFDS), per Harshit Dec 28, 2026. Replaces prior ₹4.65L transient. Zerodha margin cash never enters Zerodha Monarch balance (holdings only), so full ₹13,00,000 staged at Dec 28, 2026 Frankfurter rate 0.010763 = $13,991.90 until invested or Harshit directs close.",
+   "opened": "2026-12-28",
+   "status": "open",
+   "amount_usd": 13991.9,
+   "amount_inr": 1300000,
+   "fx_rate": 0.010763,
+   "covers_zerodha_margin": true,
+   "check": {
+    "kind": "manual",
+    "note": "No automatic detection: margin cash is not a Monarch transaction. Closes when invested or Harshit directs."
+   },
+   "resolution": "The ~₹13L cash is invested (then visible in Zerodha holdings) or Harshit directs a close. No automatic detection.",
+   "source_account": "Zerodha (manual)",
+   "destination_account": "Zerodha cash / margin",
+   "staging": {
+    "monarch_account_id": "212517796292496161",
+    "monarch_account_name": "Transient",
+    "applied_amount_usd": 13991.9
    }
   }
  ],
