@@ -22,7 +22,9 @@
    "quantity_multiplier": 3,
    "expected_pre_quantity": 2908,
    "expected_post_quantity": 8724,
-   "status": "open"
+   "status": "closed",
+   "closed_on": "2026-12-28",
+   "resolution_note": "Closed at Harshit's request on Dec 28, 2026 (New York). The last sync run before closing still saw 2908 from Kite; check the next run shows 8724."
   }
  ],
  "version": 1
