@@ -575,7 +575,10 @@ def print_ef_breakdown(balances: dict[int, float]) -> None:
             continue
         category = entry["sheet_category"]
         institution = entry["sheet_institution"]
-        print(f"[EF] {category}|{institution}: ${balance:.2f}")
+        # Last 4 digits tell apart accounts at the same bank. Manual accounts have none.
+        mask = entry.get("mask")
+        label = f"{institution} ··{mask}" if mask else institution
+        print(f"[EF] {category}|{label}: ${balance:.2f}")
 
 
 # ── Step 5d: Print home value ─────────────────────────────────────────────────
