@@ -101,16 +101,13 @@ def _run(tmp_path, entries, grid, capsys):
 
 # ── Stock-split application ───────────────────────────────────────────────────
 
-def test_split_applied_writes_qty_and_both_denominators(tmp_path, capsys):
+def test_split_applied_writes_qty_only(tmp_path, capsys):
+    """A split or bonus changes the share count, not total cost, so the gain
+    formulas (and their cost denominators) are left alone."""
     service, out = _run(tmp_path, [_seed_entry()], _grid("1622"), capsys)
     assert len(service.values_api.batch_updates) == 1
     data = service.values_api.batch_updates[0]["data"]
-    by_range = {d["range"]: d["values"][0][0] for d in data}
-    assert by_range["'Indian Portfolio'!C5"] == 8110
-    # Row denominator x5: 499167.66 * 5 = 2495838.3
-    assert by_range["'Indian Portfolio'!E5"] == '=IFERROR(D5/2495838.3-1,"")'
-    # Totals denominator += (5-1) x 499167.66: 22753444.55 -> 24750115.19
-    assert by_range["'Indian Portfolio'!E6"] == '=IFERROR(D6/24750115.19-1,"")'
+    assert data == [{"range": "'Indian Portfolio'!C5", "values": [[8110]]}]
     assert ("[Override] Applied: interarch-split-2026-11-30 | "
             "Interarch 1:5 split | qty 1622 -> 8110") in out
 
