@@ -437,3 +437,18 @@ class TestGetSgovTotal:
         holdings = {"b1": [("SGOV", 100.123456789)]}
         result = self._call(accounts, holdings)
         assert result == round(100.123456789, 6)
+
+
+# ── account_label ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name, institution, expected", [
+    ("ROTH IRA (...4882)", "Fidelity Investments", "Fidelity Roth IRA ··4882"),
+    ("Robinhood individual (...9023)", "Robinhood", "Robinhood ··9023"),
+    ("Health Savings Account (...4453)", "Fidelity", "Fidelity HSA ··4453"),
+    ("ROTH IRA (...*****4882)", None, "Roth IRA ··4882"),
+    ("PayPal", None, "PayPal"),
+])
+def test_account_label(name, institution, expected):
+    account = {"displayName": name,
+               "institution": {"name": institution} if institution else None}
+    assert sync.account_label(account) == expected

@@ -123,10 +123,29 @@ def monarch_request(cookie: str, payload: bytes) -> dict:
 
 def get_monarch_accounts(cookie: str) -> list:
     payload = json.dumps({
-        "query": "{ accounts { id displayName isHidden deactivatedAt displayBalance mask type { name } } }",
+        "query": "{ accounts { id displayName isHidden deactivatedAt displayBalance mask type { name } institution { name } } }",
     }).encode()
     result = monarch_request(cookie, payload)
     return result.get("data", {}).get("accounts", [])
+
+
+def account_label(account: dict) -> str:
+    """Standard display name: institution, account type if any, then ··last 4.
+
+    "ROTH IRA (...4882)" at Fidelity -> "Fidelity Roth IRA ··4882".
+    """
+    name = account.get("displayName") or str(account.get("id", ""))
+    tail = re.search(r"\s*\(\.\.\.\**(\w+)\)\s*$", name)
+    mask = tail[1] if tail else account.get("mask")
+    if tail:
+        name = name[:tail.start()]
+    name = name.replace("Health Savings Account", "HSA").replace("ROTH", "Roth")
+    name = re.sub(r"\s*\bindividual\b", "", name, flags=re.IGNORECASE).strip()
+    institution = (account.get("institution") or {}).get("name") or ""
+    institution = re.sub(r"\s+(Investments|Bank)$", "", institution.strip())
+    if institution and institution.lower() not in name.lower():
+        name = f"{institution} {name}".strip()
+    return f"{name} ··{mask}" if mask else name
 
 
 def get_monarch_account_id(cookie: str) -> str:
@@ -281,7 +300,7 @@ def print_sgov_breakdown(cookie: str) -> float:
     total_sgov = 0.0
     for acct in brokerage_accounts:
         account_id = acct["id"]
-        name = acct.get("displayName", account_id)
+        name = account_label(acct)
         payload = json.dumps({
             "query": _SGOV_HOLDINGS_QUERY,
             "variables": {"accountId": account_id},
@@ -510,7 +529,7 @@ def print_uninvested_cash(cookie: str) -> None:
 
     for acct in brokerage_accounts:
         account_id = acct["id"]
-        name = acct.get("displayName", account_id)
+        name = account_label(acct)
         payload = json.dumps({
             "query": _SGOV_HOLDINGS_QUERY,
             "variables": {"accountId": account_id},
