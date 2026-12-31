@@ -126,6 +126,30 @@
     "monarch_account_name": "Transient",
     "applied_amount_usd": 13991.9
    }
+  },
+  {
+   "id": "zerodha-settlement-2026-12-30",
+   "type": "in-flight-transfer",
+   "title": "Zerodha cash ₹4.42L",
+   "description": "₹4,42,000 Zerodha settlement cash, per Harshit Dec 30, 2026 (New York). Zerodha margin cash never enters the Zerodha Monarch balance (holdings only), so the full ₹4,42,000 is staged at the Dec 30, 2026 Frankfurter rate 0.010675 = $4,718.35 until invested or Harshit directs a close.",
+   "opened": "2026-12-30",
+   "status": "open",
+   "amount_usd": 4718.35,
+   "amount_inr": 442000,
+   "fx_rate": 0.010675,
+   "covers_zerodha_margin": true,
+   "check": {
+    "kind": "manual",
+    "note": "No automatic detection: margin cash is not a Monarch transaction. Closes when invested or Harshit directs."
+   },
+   "resolution": "The ₹4.42L cash is invested (then visible in Zerodha holdings) or Harshit directs a close. No automatic detection.",
+   "source_account": "Zerodha (manual)",
+   "destination_account": "Zerodha cash / margin",
+   "staging": {
+    "monarch_account_id": "212517796292496161",
+    "monarch_account_name": "Transient",
+    "applied_amount_usd": 4718.35
+   }
   }
  ],
  "version": 1
